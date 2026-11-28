@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use strict';
+
+const { wikipedia, enabledLanguages } = require('./wikis.cjs');
+
+function integer(env, name, fallback, min, max) {
+    const value = env[name] === undefined ? fallback : Number(env[name]);
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+        throw new Error(`${name} must be an integer in [${min}, ${max}]`);
+    }
+    return value;
+}
+
+function loadConfig(env = process.env, language = 'ru') {
+    const languages = enabledLanguages(env);
+    if (!languages.includes(language)) throw new Error(`Wikipedia ${language} is not enabled`);
+    const wiki = wikipedia(language);
+    const suffix = language === 'ru' ? '' : `_${language.toUpperCase()}`;
+    const user = env.TOOL_TOOLSDB_USER || '';
+    const database = env.PAROFICATOR_DB_NAME || (user ? `${user}__paroficator` : '');
+    if (database && !/^[a-zA-Z0-9_]{1,64}$/.test(database)) {
+        throw new Error('Invalid PAROFICATOR_DB_NAME');
+    }
+    const publicUrl = new URL(env.PAROFICATOR_PUBLIC_URL || 'https://pairification.toolforge.org');
+    if (publicUrl.protocol !== 'https:' && publicUrl.hostname !== 'localhost') {
+        throw new Error('PAROFICATOR_PUBLIC_URL must use HTTPS');
+    }
+    const cfg = {
+        db: {
+            host: env.PAROFICATOR_DB_HOST || 'tools.db.svc.wikimedia.cloud',
+            port: integer(env, 'PAROFICATOR_DB_PORT', 3306, 1, 65535),
+            user, password: env.TOOL_TOOLSDB_PASSWORD || '', database,
+            socketPath: env.PAROFICATOR_DB_SOCKET || undefined
+        },
+        port: integer(env, 'PORT', 8000, 1, 65535),
+        publicUrl: publicUrl.origin,
+        secret: env.PAROFICATOR_API_SECRET || '',
+        language, languages, wikiDatabase: wiki.database,
+        wikiApi: `${wiki.origin}/w/api.php`,
+        scriptApi: 'https://meta.wikimedia.org/w/api.php',
+        scriptTitle: 'User:Petsernik/pairifier.js',
+        contactUrl: 'https://meta.wikimedia.org/wiki/User:Petsernik',
+        dumpsRoot: env[`PAROFICATOR_DUMPS_ROOT${suffix}`] || `/public/dumps/public/${wiki.database}`,
+        dumpDate: env[`PAROFICATOR_DUMP_DATE${suffix}`] || undefined,
+        scanSeconds: integer(env, 'PAROFICATOR_SCAN_SECONDS', 43200, 1, 43200),
+        scanBytes: integer(env, 'PAROFICATOR_SCAN_BYTES', 2147483648, 1, 2147483648),
+        scanPagesPerSecond: integer(env, 'PAROFICATOR_SCAN_PAGES_PER_SECOND', 40, 1, 50),
+        readBytesPerSecond: integer(env, 'PAROFICATOR_READ_BYTES_PER_SECOND', 1048576, 1024, 2097152),
+        minScanDays: integer(env, 'PAROFICATOR_MIN_SCAN_DAYS', 30, 30, 365),
+        recheckLimit: integer(env, 'PAROFICATOR_RECHECK_LIMIT', 10, 1, 20),
+        recheckDailyLimit: integer(env, 'PAROFICATOR_RECHECK_DAILY_LIMIT', 240, 1, 300),
+        apiDailyLimit: integer(env, 'PAROFICATOR_API_DAILY_LIMIT', 300, 2, 500),
+        engineRefreshHours: integer(env, 'PAROFICATOR_ENGINE_REFRESH_HOURS', 24, 24, 720),
+        apiGapMs: integer(env, 'PAROFICATOR_API_GAP_MS', 2000, 2000, 60000),
+        maxTextBytes: integer(env, 'PAROFICATOR_MAX_TEXT_BYTES', 2100000, 1000, 2100000),
+        analyzerTimeoutMs: integer(env, 'PAROFICATOR_ANALYZER_TIMEOUT_MS', 8000, 1000, 15000),
+        maxQueue: 1000,
+        tokenTtlSeconds: 7 * 86400,
+        leaseSeconds: 7200
+    };
+    if (cfg.dumpDate && !/^20\d{6}$/.test(cfg.dumpDate)) throw new Error('Invalid PAROFICATOR_DUMP_DATE');
+    return cfg;
+}
+
+module.exports = { loadConfig };

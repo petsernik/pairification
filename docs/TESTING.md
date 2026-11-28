@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Project tests
+
+**English** | [Русский](TESTING.ru.md)
+
+## Ordinary tests without a network or database
+
+Use Node.js 24.x or 26.x in the local checkout:
+
+```sh
+npm ci
+npm test
+```
+
+Connection and transaction tests use a mock MariaDB connector in the test process only. They check closure after success/errors, rollback and preservation of the original error, disposal of failed connections and failure before network access when configuration is missing. Real MariaDB integration tests are skipped unless explicitly configured. The optional real analyzer test also requires `PAROFICATOR_REAL_SOURCE` pointing to the downloaded script; it is not part of the archive. Skipped tests do not count as real-world verification.
+
+## Integration tests with a disposable MariaDB instance
+
+Use your own separate temporary server, private datadir and UNIX socket. Never point tests at Toolforge, production or another user's socket. `--skip-networking` avoids exposing a TCP port. Set up a disposable user with permission to create test databases:
+
+```sql
+CREATE USER 'pf_test'@'localhost' IDENTIFIED BY 'local-integration-only';
+GRANT ALL PRIVILEGES ON `pf\_test\_\_%`.* TO 'pf_test'@'localhost';
+```
+
+These credentials are for local tests only. Restrict access to the datadir/socket. The test creates `pf_test__integration_PID_TIMESTAMP` and removes only its own database.
+
+```sh
+PF_TEST_MARIADB_SOCKET=/absolute/private/test/mariadb.sock \
+PF_TEST_MARIADB_ALLOW_DDL=yes \
+node --test test/db.integration.test.cjs
+```
+
+The suite covers DDL, batch UPSERT, prevention of stale dump overwrites, analyzer changes with unchanged text, tombstones, queue generations, lease ownership and expiration, atomic checkpoints/results, concurrent budgets and queue bounds. Normally test databases are deleted at completion. If interrupted, remaining `pf_test__integration_` names belong to the disposable environment. Stop the temporary server and remove its datadir after testing; do not delete working databases.
+
+## SQL verification without a listening server
+
+If even UNIX sockets are blocked, offline bootstrap can check DDL and part of SQL semantics, not connector or concurrency behavior.
+
+1. Initialize a disposable datadir with `mariadb-install-db`.
+2. Generate SQL:
+
+```sh
+node test/db-bootstrap.cjs > /absolute/private/test/bootstrap.sql
+```
+
+3. Run the server binary against only that datadir:
+
+```sh
+mariadbd --no-defaults --bootstrap \
+  --datadir=/absolute/private/test/data \
+  --skip-networking --innodb-buffer-pool-size=64M \
+  < /absolute/private/test/bootstrap.sql
+```
+
+For an extracted MariaDB distribution supply `--basedir` if needed. The generator uses actual schema and batch-write SQL. CHECK/NOT NULL constraints flag mismatches in table creation, Unicode, batch writes, live timestamps, rollback, queue generations and sequential budgets. This mode has no concurrent connections. Actual connector and Toolforge verification remain separate.
+
+## Web interface
+
+`node --test test/server.test.cjs test/checker.test.cjs` verifies HTML and JSON, both UI languages, assets, Worker behavior and no text submission. Open `/?ui=ru` and `/?ui=en` in a browser; switch languages after checking a text and confirm text and highlights remain. Test long text, scrollbar, viewport resizing, dark mode and narrow mobile widths. Browser-model tests are not a substitute for visual verification.
+
+For incremental checking, check several paragraphs, edit only one, and verify the others keep their colors immediately and after the next explicit check. The edited paragraph must remain uncolored while idle, after undo, and after toggling matched pairs; none of these actions may start a check. Split and merge paragraphs using blank lines, insert text before existing paragraphs, and type rapidly to verify stale responses cannot replace the current highlights. The optional `PAROFICATOR_REAL_SOURCE` test compares the incremental results with the full report from the supplied Pairifier source.
+
+## Immediate rechecks
+
+`node --test test/immediate-rechecks.test.cjs test/server.test.cjs test/wiki.test.cjs` covers coalesced wakeups, signed immediate versus deferred POST, bounded lock retries, priority filtering and global cooldown. For a local smoke test, run the webservice, obtain a token with `randomPageName`, and send a normal `recheckPage` POST. Expect HTTP 202 before the background result and `immediate_maintenance_finished` in the server console; no manual maintain command is required for that immediate request. Real concurrent DB integration is opt-in as above.

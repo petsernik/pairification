@@ -1,0 +1,23 @@
+{
+  "name": "paroficator-toolforge",
+  "version": "0.2.3",
+  "private": true,
+  "description": "Language-scoped Toolforge index of Wikipedia articles requiring Pairifier review (ru by default)",
+  "license": "AGPL-3.0-or-later",
+  "homepage": "https://github.com/petsernik/pairification",
+  "repository": { "type": "git", "url": "git+https://github.com/petsernik/pairification.git" },
+  "engines": { "node": "24.x || 26.x" },
+  "scripts": {
+    "start": "node src/server.cjs",
+    "init": "node src/cli.cjs init",
+    "maintain": "node src/cli.cjs maintain",
+    "scan": "node src/cli.cjs scan",
+    "status": "node src/cli.cjs status",
+    "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "mariadb": "3.5.5",
+    "saxes": "6.0.0",
+    "unbzip2-stream": "1.4.3"
+  }
+}

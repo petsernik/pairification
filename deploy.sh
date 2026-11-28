@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Run on Toolforge as the tool account AFTER a successful public Git build.
+# This helper never prints, sets or exports application secrets.
+set -euo pipefail
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  bash deploy.sh install --image EXACT_IMAGE
+  bash deploy.sh update  --image EXACT_IMAGE
+  bash deploy.sh status
+
+EXACT_IMAGE is the short name copied from `toolforge jobs images` after a
+successful build. No image name is guessed. Configure PAROFICATOR_API_SECRET
+(at least 32 characters) through Toolforge Envvars before installing.
+
+install: verify DB/config through a job, synchronize the engine once, install
+         this project's two schedules, then start the webservice.
+update:  the same non-destructive DB initialization and schedules, then
+         restart the webservice after you have built the new image.
+status:  display current quotas, jobs and webservice state; no writes.
+
+Only pairification-maintain and pairification-scan job definitions are changed.
+No database is dropped and no global jobs flush is run.
+USAGE
+}
+
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+mode=''
+image=''
+while (($#)); do
+    case "$1" in
+        install|update|status)
+            [[ -z "$mode" ]] || fail 'Specify only one operation.'
+            mode=$1
+            shift
+            ;;
+        --image)
+            (($# >= 2)) || fail '--image requires a value.'
+            image=$2
+            shift 2
+            ;;
+        --help|-h)
+            usage
+            exit 0
+            ;;
+        *)
+            fail "Unknown argument: $1"
+            ;;
+    esac
+done
+
+[[ -n "$mode" ]] || { usage; exit 2; }
+command -v toolforge >/dev/null 2>&1 || fail 'toolforge CLI not found; run this helper on Toolforge.'
+tool_user=$(id -un)
+[[ "$tool_user" == tools.* ]] || fail 'Run `become YOUR_TOOL_NAME` first; deployment requires the tool account.'
+
+if [[ "$mode" == status ]]; then
+    toolforge jobs quota
+    toolforge jobs list
+    toolforge webservice status
+    exit 0
+fi
+
+[[ -n "$image" ]] || fail 'Copy the exact built image name from `toolforge jobs images` and pass --image.'
+[[ "$image" =~ ^[a-zA-Z0-9][a-zA-Z0-9./:_@+-]*$ ]] || fail 'Unsupported image name; pass the unmodified image identifier without spaces.'
+
+toolforge jobs quota
+
+# --wait can time out while the job remains running. Never translate an
+# uncertain result into successful initialization or continue to publication.
+# The program's final marker is checked in platform logs as well.
+run_verified_job() {
+    local process_type=$1
+    local marker=$2
+    local job_name=$3
+    local run_output
+    local log_output
+    if ! run_output=$(toolforge jobs run "$job_name" \
+        --image "$image" --command "$process_type" \
+        --mount none --cpu 0.1 --mem 512Mi --retry 0 \
+        --no-filelog --wait 600 2>&1); then
+        printf '%s\n' "$run_output" >&2
+        printf 'Initialization is not confirmed. It may still be running. Check:\n  toolforge jobs show %s\n  toolforge jobs logs %s\n' "$job_name" "$job_name" >&2
+        return 1
+    fi
+    printf '%s\n' "$run_output"
+    if ! log_output=$(toolforge jobs logs "$job_name" 2>&1); then
+        printf 'Could not verify completion from logs. Check `toolforge jobs logs %s` and retry deployment only after confirming the result.\n' "$job_name" >&2
+        return 1
+    fi
+    if [[ "$log_output" != *"$marker"* ]]; then
+        printf 'No successful completion marker found. Check `toolforge jobs show %s` and `toolforge jobs logs %s`. No schedules or webservice were changed.\n' "$job_name" "$job_name" >&2
+        return 1
+    fi
+    printf 'Confirmed: %s\n' "$process_type"
+}
+
+stamp=$(date -u +%Y%m%d%H%M%S)
+run_verified_job pf-init PAROFICATOR_INIT_OK "pairification-init-$stamp"
+run_verified_job pf-bootstrap PAROFICATOR_MAINTAIN_OK "pairification-bootstrap-$stamp"
+
+jobs_file=$(mktemp /tmp/pairification-jobs.XXXXXXXX.yaml)
+trap 'rm -f "$jobs_file"' EXIT
+cat >"$jobs_file" <<YAML
+- name: pairification-maintain
+  image: "$image"
+  command: pf-maintain
+  schedule: "@hourly"
+  mount: none
+  cpu: 0.1
+  mem: 512Mi
+  timeout: 600
+  retry: 0
+  no-filelog: true
+  emails: none
+- name: pairification-scan
+  image: "$image"
+  command: pf-scan
+  schedule: "@daily"
+  mount: all
+  cpu: 0.5
+  mem: 1Gi
+  timeout: 45000
+  retry: 0
+  no-filelog: true
+  emails: none
+YAML
+
+# Restrict each load explicitly to one known job; preserve unrelated jobs.
+toolforge jobs load "$jobs_file" --job pairification-maintain
+toolforge jobs load "$jobs_file" --job pairification-scan
+
+if [[ "$mode" == install ]]; then
+    toolforge webservice --cpu 0.25 --mem 512Mi buildservice start --mount=none
+else
+    toolforge webservice --cpu 0.25 --mem 512Mi buildservice restart --mount=none
+fi
+
+toolforge jobs list
+toolforge webservice status
+printf '%s\n' 'Deployment commands completed. Inspect the service URL and job logs; the first dump scan will run at its scheduled time.'

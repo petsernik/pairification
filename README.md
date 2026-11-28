@@ -1,0 +1,211 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Pairifier for Wikimedia Toolforge
+
+**English** | [Русский](README.ru.md)
+
+Version **0.2.3** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+
+```text
+GET https://pairification.toolforge.org/wikipedia/ru/randomPage
+GET https://pairification.toolforge.org/wikipedia/ru/randomPageName
+```
+
+`randomPage` opens the selected article in a new tab using `?edit-with-pairifier`. If automatic opening is blocked, follow the link on the launcher page. `randomPageName` returns JSON.
+
+**License:** [AGPL-3.0-or-later](LICENSE). [Source on GitHub](https://github.com/petsernik/pairification). To update, retain `.env` and `tmp`, replace the files, run `npm ci` and `npm test`, then restart the server. No schema change is required. Remove obsolete `docs/UPGRADE-*.md` and `docs/VALIDATION.md` files, along with the former `README.en.md` and `docs/*.en.md` translations, if extracting over an older checkout.
+
+The HTML homepage `/` provides an editable, scrollable, responsive text area. “Check text” loads the accepted Pairifier revision and calls its original `check()` and `core.highlightRanges()` in a Web Worker, without truncating the report or sending the text to Toolforge. After an explicit check, editing immediately removes highlights only from changed, new, split or merged paragraphs. Unchanged paragraphs keep their highlights and cached diagnostics. Unchecked paragraphs stay uncolored, even after undo or toggling matched pairs, until “Check text” is selected again. Only the button starts a check; the worker reuses cached results for unchanged text. Paragraph boundaries match Pairifier 1.2.2 (blank lines, including whitespace or complete HTML comments). The browser worker pins the accepted revision until the page is reloaded or the worker is restarted. Matched pairs can be toggled without running the pairing check again. English is the default interface language. EN/RU changes the interface without losing the text or highlights; only the language preference is stored. `/?ui=ru` and `/?ui=en` explicitly select a UI language. The launcher accepts the same `ui` parameter. UI language does not enable a Wikipedia edition. The JSON representation of `/` is preserved.
+
+This archive does not create an account, reserve the tool name, publish wiki scripts, or establish that the service is live.
+
+## How it works
+
+1. Explicit signed recheck notifications wake a background worker immediately. Hourly maintenance handles deferred requests, stale candidates and engine refreshes (at most daily; unchanged source is not downloaded again).
+2. The analyzer loads the full source as a CommonJS module, preserving internal functions and closures. Compatibility and smoke tests precede activation.
+3. A daily job processes a dated completed dump from read-only `/public/dumps`, without making a complete copy or extracting the whole XML to disk.
+4. ToolsDB stores candidates, their current state, exact analyzer revisions and checkpoints, not copies of all article texts.
+5. HTTP selects candidates by an indexed random key. The launcher schedules a delayed recheck; the optional wiki add-on requests a recheck after publication. Maintenance retrieves and checks the published revision independently.
+
+Only `!report.balanced` makes a page a candidate. `markers` and `pairs` alone do not. `issueCount` counts diagnostics reported by the detector, not necessarily every individual unmatched character.
+
+## Analyzer and compatibility
+
+The script comes from Meta-Wiki (`https://meta.wikimedia.org/w/api.php`); articles come from the selected Wikipedia API. The module must expose synchronous `check()` and `apiVersion: 1`; browser highlighting also requires `core.highlightRanges()`. Accepted sources are stored with `revision_id`, `version`, `apiVersion` and SHA-256. A broken update does not replace a working revision. A logical dump pass keeps the same analyzer revision even across dump rollovers.
+
+## Conservative defaults
+
+These are **project settings**, not official Wikimedia limits. See [sources](docs/SOURCES.md).
+
+| Operation | Project limit |
+|---|---|
+| New full pass | At least 30 days since previous start; requires a new dump or analyzer revision |
+| Resume pass | One session per UTC day across enabled editions |
+| Scan session | Up to 43,200 seconds (12 hours); finish the current group |
+| Compressed XML | Up to 2 GiB per session, excluding index and small metadata |
+| Analysis | Up to 40 pages/s on average, one analyzer process |
+| Reading | Average 1 MiB/s, with short group bursts followed by compensating pauses |
+| Script refresh | At most once per 24 hours including failures |
+| Article rechecks | Up to 10 per batch, 240 per day (shared by HTTP-triggered and scheduled work) |
+| MediaWiki API | Up to 300 requests per day including retries and source checks |
+| API pacing | Sequential, at least 2 s between requests; 5 s after slow requests |
+| Public queue | Up to 1,000 entries per edition; duplicates merged |
+| HTTP | Two concurrent requests, 60 normal requests/minute per web process; static assets and healthz exempt, engine downloads counted |
+| Individual article | Up to 2,100,000 UTF-8 bytes and 8 s for analysis |
+
+The client respects `maxlag=5`, `Retry-After`, bounded backoff and daily budgets. No persistent EventStreams subscriber. Initial scanning may take days or weeks; candidates become available as soon as groups are committed. Actual speed must be measured on Toolforge.
+
+### Why multistream?
+
+`pages-articles-multistream*.xml*.bz2` plus its index represents the same kind of content as `pages-articles.xml.bz2` in independently decompressible bzip2 streams. The scanner resumes at the next stream rather than rereading all preceding XML; the index is reread as necessary. Only files from a completed job in one dated `dumpstatus.json` are used. An aggregate dump is preferred, otherwise the matching set of parts is used. `latest` and files from different releases are not mixed. The exact manifest is pinned for the pass.
+
+## Project layout
+
+| File | Purpose |
+|---|---|
+| `src/server.cjs`, `public/` | HTTP API, bilingual UI, browser checker |
+| `src/jobs.cjs` | Maintenance, engine updates, scanning and checkpoints |
+| `src/analyzer*.cjs` | Separate Node analyzer process with timeout and compact reports |
+| `src/dumps.cjs` | Manifest, multistream and XML handling |
+| `src/wiki.cjs` | MediaWiki API, budgets and pacing |
+| `src/db.cjs`, `src/schema.cjs` | ToolsDB, short-lived connections and revision consistency |
+| `src/config.cjs`, `.env.example` | Configuration and allowed ranges |
+| `Procfile`, `deploy.sh` | Processes, deployment and scheduled jobs |
+| `browser/paroficator-toolforge.js` | Optional Wikipedia add-on and publication notifications |
+| `test/` | Automated tests, SQL bootstrap and opt-in integration tests |
+| [Toolforge](docs/TOOLFORGE.md) | Deployment and operation |
+| [Browser](docs/BROWSER.md) | Wiki add-on setup |
+| [Testing](docs/TESTING.md) | Tests and verification limits |
+| [Sources](docs/SOURCES.md) | Platform policies and licensing |
+
+## Deployment
+
+See [the full guide](docs/TOOLFORGE.md). You need a tool account and a public Git repository. The tool name determines the domain. The downloaded wiki script also needs an appropriate open-source license.
+
+### 1. Prepare the project
+
+```sh
+npm ci
+npm test
+```
+
+Publish the source, then connect to Toolforge:
+
+```sh
+ssh YOUR_UNIX_USERNAME@login.toolforge.org
+become pairification
+toolforge jobs quota
+```
+
+Configure a random `PAROFICATOR_API_SECRET` through Envvars. Toolforge provides `TOOL_TOOLSDB_USER` and `TOOL_TOOLSDB_PASSWORD`; no Wikipedia password is needed.
+
+### 2. Build and install
+
+```sh
+toolforge build start https://github.com/petsernik/pairification.git
+toolforge build show
+toolforge jobs images
+```
+
+After the build succeeds, copy the exact image name and put `deploy.sh` in the tool account:
+
+```sh
+bash deploy.sh install --image 'EXACT_IMAGE_FROM_TOOLFORGE_JOBS_IMAGES'
+```
+
+The helper initializes the database, performs maintenance, confirms completion, installs schedules and starts the webservice. Procfile commands are `pf-init`, `pf-bootstrap`, `pf-maintain`, `pf-scan`, `pf-status`. After rebuilding, update with `bash deploy.sh update --image '...'`.
+
+### 3. Obtain initial candidates
+
+A daily job starts scanning at the scheduled time. To start the first portion immediately, submit a one-off job:
+
+```sh
+toolforge jobs run pairification-first-scan \
+  --image 'EXACT_IMAGE_FROM_TOOLFORGE_JOBS_IMAGES' \
+  --command pf-scan --mount all --cpu 0.5 --mem 1Gi \
+  --timeout 45000 --retry 0 --no-filelog
+```
+
+It shares the daily budget and scanner lease. Never run the actual scan on the login/bastion host. Monitor `/wikipedia/ru/readyz`, `/wikipedia/ru/stats` and `toolforge jobs logs pairification-first-scan`. Until candidates are found, the JSON endpoint returns `404 NO_CANDIDATES`.
+
+### 4. Optional wiki add-on
+
+Publish `browser/paroficator-toolforge.js`, e.g. at `Участник:Petsernik/paroficator-toolforge.js`, and import it alongside Pairifier. See [Browser](docs/BROWSER.md). Adjust `BASE` if the tool name differs.
+
+## HTTP API
+
+### GET `/wikipedia/ru/randomPage`
+
+HTML launcher, not a 302 redirect. It attempts to open the selected article in a new tab with `?edit-with-pairifier` and retains the Toolforge tab. Browsers may block popups; a `target="_blank"` link is available. Pairifier must already be installed on Wikipedia. The launcher sends a signed `POST /wikipedia/ru/recheckPage` with `deferred: true` on opening or clicking the article. New deferred requests become due in two hours; an existing immediate request is never postponed. GET itself does not write to the database or contact MediaWiki. If notification fails, stale-candidate rechecks provide a fallback after seven days, subject to budget. The token is not in the article URL.
+
+### GET `/wikipedia/ru/randomPageName`
+
+Illustrative JSON response:
+
+```json
+{
+  "language": "ru",
+  "wiki": "ruwiki",
+  "title": "Название статьи",
+  "pageId": 12345,
+  "revisionId": 150000000,
+  "issueCount": 2,
+  "analyzerRevisionId": 31342049,
+  "activeAnalyzerRevisionId": 31342049,
+  "checkedAt": "2026-11-21T03:00:00Z",
+  "lastLiveCheckedAt": null,
+  "source": "dump",
+  "needsRecheck": true,
+  "token": "signed_token",
+  "editUrl": "https://ru.wikipedia.org/wiki/Название_статьи?edit-with-pairifier"
+}
+```
+
+No upstream request or reservation is made. The indexed random key avoids full-table `ORDER BY RAND()` but does not guarantee equal probabilities. Multiple users may receive the same article. `editUrl` URL-encodes the title. `revisionId` identifies the article revision; `analyzerRevisionId` identifies the Meta-Wiki script revision used. `activeAnalyzerRevisionId` can be newer. `needsRecheck` indicates a dump result or outdated analyzer; `false` does not guarantee currentness.
+
+### POST `/wikipedia/ru/recheckPage`
+
+Public article rechecks require a ticket from random article selection (`randomPageName` or `randomPage`). There is no public title-based check or token issuance endpoint. The ticket is not user authentication; scheduled maintenance still runs independently. The homepage text checker remains local to the browser.
+
+```json
+{"pageId":12345,"token":"signed_token","observedRevisionId":150000001}
+```
+
+Use `Content-Type: application/json`. The optional observed revision is a hint, not proof of correction. `202` means queued, not fixed. An accepted POST without `deferred: true` wakes the webservice background worker immediately; it drains due priority-0 jobs in bounded batches using the same global maintenance lease and daily budgets as scheduled maintenance. A busy lease is retried with a bounded delay (up to about ten minutes); if that fails, the durable queue is handled by hourly/manual maintenance. `deferred: true` retains the two-hour delay and does not wake the worker. No separate scheduler is needed for immediate notifications during local HTTP testing. The worker invalidates its local stats cache after finishing a batch. The token is bound to page and edition and valid for seven days. The server checks the current published text: clean pages become `resolved`, remaining errors stay `pending`, deleted pages, redirects and nonarticles become `unavailable`. Operational failures are not clean results.
+
+| Endpoint | Response |
+|---|---|
+| `/healthz` | HTTP process alive; not a DB readiness check |
+| `/wikipedia/ru/readyz` | Active analyzer revision and DB readiness |
+| `/wikipedia/ru/stats` | Queue, page states and scan metrics; 60-second cache |
+| `/wikipedia/ru/` | Routes for this edition |
+| `/` | HTML for browser, JSON metadata for API clients |
+
+Errors: `400` invalid input; `403` invalid token/origin; `404` no candidates or route; `413` oversized body; `415` JSON required; `429` rate limited; `503` unavailable, not ready or queue full. CORS allows the relevant desktop/mobile Wikipedia origins and the service origin. Public API does not accept unpublished wikitext.
+
+## Wikipedia editions
+
+Only `ru` is enabled by default. Routes are `/wikipedia/<language>/…`; old unscoped routes return 404. `src/wikis.cjs` explicitly registers `ru` and experimental `en`, with separate article API, domain and dump directory. All use the Meta-Wiki analyzer. `pf_ru_pages`, `pf_ru_queue`, `pf_ru_scans`, `pf_ru_state`, `pf_ru_engines` and their `pf_en_*` counterparts isolate page IDs and results. Tokens and stats caches are scoped by edition. `pf_budgets` and `pf_leases` remain shared; enabling English does not multiply quotas. The manifest must belong to the selected wiki.
+
+Set `PAROFICATOR_LANGUAGES=ru,en` and, if needed, `PAROFICATOR_DUMPS_ROOT_EN` / `PAROFICATOR_DUMP_DATE_EN`. Scheduled initialization and bootstrap cover all enabled editions. Scan selection rotates by UTC day, maintenance by UTC hour. If the preferred edition has no new scan or completed dump, `scan auto` may use the free session for the other. Explicit `init en`, `maintain en`, `scan en`, `status en` also share budgets. English dumps and English diagnostic quality have not been validated end-to-end. The optional wiki add-on targets Russian Wikipedia; the UI language is independent.
+
+## Scan metrics
+
+`/wikipedia/ru/stats` and `status ru` expose `scanMetrics` (null before a checkpoint). `cpuSeconds` includes scanner and child analyzer; `peakMemoryBytes` estimates RSS, not the whole container's exact peak; crashed child CPU may be missing. `scanDurationSeconds` measures session time, `averagePagesPerSecond` and `averageReadBytesPerSecond` are averages over it, `totalReadBytes` counts compressed XML excluding the index. `lastSession` describes the latest session. No extra DB or MediaWiki queries are required. For container monitoring see [Grafana](https://grafana.wmcloud.org/d/TJuKfnt4z/tool-dashboard).
+
+## Resume across dump releases
+
+A pass may exceed 30 days. `cursor_json` stores the compressed offset and `lastPageId` (maximum ID of all pages in the committed group, including skipped pages); `pageIdOrdered` records observed ordering and index/XML agreement. If a pinned file disappears, the scanner selects a newer completed release of the same wiki and atomically updates the same pass manifest/cursor, preserving its ID, start, analyzer revision and totals. It skips only complete groups below the former ID, rechecks the boundary group (or the next group if the page is gone), and checks the last group if the new dump ends earlier. Old byte offsets are never applied to new files. `dump_rollover` and `firstDumpDate`, `rollovers`, `lastRollover` expose progress. Unreliable ordering triggers a safe restart of the same logical pass, preserving indexed results. If no newer dump exists, wait; changed or corrupt pinned files remain explicit errors. Leave date overrides unset for automatic rollover.
+
+This is a cyclic traversal, not a single-date snapshot. Boundary groups may be counted twice in scan totals; stored page records remain unique. Earlier changes are handled by rechecks and subsequent passes.
+
+## Consistency and limitations
+
+Older article/analyzer results cannot replace newer results; an old dump cannot revive an already resolved live revision. A newer analyzer can reconsider the same article revision; unavailable tombstones are protected. Results and checkpoint commit together. Expired leases fence stale writers; the shared maintenance lease also carries a post-request cooldown across worker/job boundaries. A crashed maintenance process can retain the lease for up to ten minutes (or a longer upstream cooldown already recorded). Queue generations preserve notifications arriving during rechecks. Connections are closed after each operation or batch, not held during upstream requests, decompression or pauses.
+
+This is a candidate index for manual review, not a complete MediaWiki syntax validator. There is no voting/exclusion or reservation mechanism. Explicit notifications initiate rechecks promptly, subject to available budgets, the global lease and API backoff; other changes are handled by hourly maintenance, stale rechecks and subsequent passes. Oversized inputs and individual analyzer failures are skipped, not treated as clean; corrupt XML or repeated failures stop a pass before advancing the checkpoint. `abandon-scan` is an explicit manual operation, not needed for normal rollover. The child process has no DB credentials and is constrained by time, V8 memory and Node file permissions. This is a guard for trusted code, not a sandbox for hostile arbitrary code.
+
+## License and testing
+
+Project code, browser add-on, tests and documentation: GNU Affero General Public License v3 or later, [LICENSE](LICENSE). The deployed service must provide its corresponding source, including local changes, under AGPL section 13; the linked [repository](https://github.com/petsernik/pairification) must match it. This does not relicense Wikipedia content or the downloaded script. The executable wiki script needs its own appropriate OSI-approved license; preserve third-party terms. See [sources](docs/SOURCES.md#wiki-script-license).
+
+See [Testing](docs/TESTING.md) for autonomous, HTTP, browser and SQL tests. These are not a substitute for real analyzer, MariaDB and Toolforge verification; deployment and a full dump run require separate validation.

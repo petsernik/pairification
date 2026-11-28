@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use strict';
+
+const http=require('node:http');
+const {randomBytes,createHash}=require('node:crypto');
+const fs=require('node:fs');
+const nodePath=require('node:path');
+const assets=new Map(['checker.css','checker.js','checker-worker.js','i18n.js','paragraphs.js'].map(name=>[`/assets/${name}`,{body:fs.readFileSync(nodePath.join(__dirname,'..','public',name)),type:name.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}]));
+const {wikipedia,pairifierUrl}=require('./wikis.cjs');
+const {version,license,homepage:sourceUrl}=require('../package.json');
+const {messages,normalize}=require('../public/i18n.js');
+const licenseUrl='https://www.gnu.org/licenses/agpl-3.0.html';
+const {loadConfig}=require('./config.cjs');
+const {Repository}=require('./db.cjs');
+const {signToken,verifyToken}=require('./tokens.cjs');
+const {createImmediateRechecks}=require('./immediate-rechecks.cjs');
+
+class HttpError extends Error { constructor(status,code){super(code);this.status=status;this.code=code;} }
+
+async function requestBody(req) {
+    if(req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json') throw new HttpError(415,'JSON_REQUIRED');
+    if(Number(req.headers['content-length']||0)>2048) throw new HttpError(413,'BODY_TOO_LARGE');
+    const chunks=[];let bytes=0;
+    for await(const chunk of req.iterator({destroyOnReturn:false})) {
+        bytes+=chunk.length;
+        if(bytes>2048) {req.resume();throw new HttpError(413,'BODY_TOO_LARGE');}
+        chunks.push(chunk);
+    }
+    try {
+        const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if(!value || typeof value!=='object' || Array.isArray(value)) throw new Error();
+        return value;
+    } catch {throw new HttpError(400,'INVALID_JSON');}
+}
+
+// No article title or token is interpolated into executable JavaScript.
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function sourceNotice(ui) {
+    const t=messages[ui];
+    return `<p><span data-i18n="license">${t.license}</span>: <a href="${escapeHtml(licenseUrl)}">${escapeHtml(license)}</a>. <a href="${escapeHtml(sourceUrl)}"><span data-i18n="source">${t.source}</span></a>.</p>`;
+}
+function languageHeader(ui) {
+    const t=messages[ui];
+    return `<header><div class="header-inner"><div class="brand-mark" aria-hidden="true">«»</div><div class="brand">Wikipedia Pairification</div><span class="version">v${escapeHtml(version)}</span><nav class="language-switch" aria-label="${t.language}"><button type="button" data-language="en" aria-pressed="${ui==='en'}">EN</button><button type="button" data-language="ru" aria-pressed="${ui==='ru'}">RU</button></nav></div></header>`;
+}
+function homeDocument(res,info,maxTextBytes,ui) {
+    const t=messages[ui];
+    const tr=key=>`<span data-i18n="${key}">${escapeHtml(t[key])}</span>`;
+    const sections=Object.entries(info.languages).map(([language,links])=>`<div class="wiki-group"><div class="wiki-label">${escapeHtml(links.wiki)}</div><a class="wiki-link" href="${escapeHtml(links.randomPage)}?ui=${ui}" data-launch="${escapeHtml(links.randomPage)}">${tr('random')}</a><div class="wiki-sub"><a href="${escapeHtml(links.randomPageName)}">JSON</a><a href="${escapeHtml(links.stats)}">${tr('stats')}</a><a href="${escapeHtml(links.readyz)}">${tr('ready')}</a></div></div>`).join('');
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Vary':'Accept','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+    res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t.title}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js" defer></script><script src="/assets/paragraphs.js" defer></script><script src="/assets/checker.js" defer></script></head><body>
+${languageHeader(ui)}
+<main class="layout"><section><div class="hero"><p class="eyebrow">${tr('eyebrow')}</p><h1>${tr('heading')}</h1><p>${tr('intro')}</p></div>
+<div class="panel"><div class="editor-top"><label for="wikitext">${tr('textLabel')}</label><span id="text-size" class="text-size"></span></div>
+<div class="editor"><textarea id="wikitext" data-max-bytes="${Number(maxTextBytes)}" placeholder="${t.placeholder}" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="check-status" wrap="soft"></textarea><div id="highlight-layer" class="highlight-layer" aria-hidden="true" hidden><pre id="highlight-mirror" class="mirror"></pre></div></div>
+<div class="actions"><button id="check-text" class="primary" type="button" disabled>${t.check}</button><label class="check-option"><input type="checkbox" id="green-pairs" checked> ${tr('green')}</label></div>
+<div id="check-status" class="status" role="status" aria-live="polite" data-state="idle">${t.idle}</div><div class="engine"><span id="engine-info">${t.engine}</span> <a id="engine-revision" hidden target="_blank" rel="noopener noreferrer"></a></div><p class="privacy">${tr('privacy')}</p><noscript><p>${tr('noscript')}</p></noscript></div></section>
+<aside class="sidebar" aria-label="${t.sidebar}"><section class="side-card"><h2>${tr('legend')}</h2><ul class="legend"><li><span class="swatch pf-error"></span>${tr('error')}</li><li><span class="swatch pf-near"></span>${tr('near')}</li><li><span class="swatch pf-context"></span>${tr('context')}</li><li><span class="swatch pf-marker"></span>${tr('marker')}</li><li><span class="swatch pf-matched"></span>${tr('matched')}</li></ul></section><section class="side-card"><h2>${tr('articles')}</h2>${sections}</section><section class="side-card"><h2>${tr('about')}</h2><div class="source-links"><a id="script-description" href="${escapeHtml(t.scriptUrl)}">${tr('script')}</a><a href="${escapeHtml(sourceUrl)}">${tr('source')}</a><div>${tr('license')}: <a href="${escapeHtml(licenseUrl)}">${escapeHtml(license)}</a></div></div></section></aside></main><footer class="footer">Wikipedia Pairification · Wikimedia Toolforge</footer></body></html>`);
+}
+function randomPageDocument(res,page,language,token,ui) {
+    const t=messages[ui];
+    const nonce=randomBytes(18).toString('base64');
+    const url=pairifierUrl(language,page.title);
+    const recheck=`/wikipedia/${language}/recheckPage`;
+    res.writeHead(200,{
+        'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+        'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+        'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}' 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+    });
+    res.end(`<!doctype html>
+<html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t.randomTitle}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js"></script></head>
+<body>${languageHeader(ui)}<main class="launcher panel"><h1 data-i18n="randomHeading">${t.randomHeading}</h1>
+<p><a id="article" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}" data-page="${Number(page.page_id)}" data-token="${escapeHtml(token)}" data-recheck="${escapeHtml(recheck)}">${escapeHtml(page.title)}</a></p>
+<p id="message">${t.randomFallback}</p>
+<p><a data-launch="/wikipedia/${language}/randomPage" data-i18n="randomAgain" href="/wikipedia/${language}/randomPage?ui=${ui}">${t.randomAgain}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${t.home}</a></p>${sourceNotice(ui)}</main>
+<script nonce="${nonce}">
+(() => {
+    const link=document.getElementById('article');
+    const message=document.getElementById('message');
+    let requested=false, opened=false;
+    let selected=${JSON.stringify(ui)};
+    const i18n=globalThis.pairificationI18n;
+    function setLanguage(value) {
+        selected=i18n.normalize(value);
+        const t=i18n.messages[selected];
+        document.documentElement.lang=selected; document.title=t.randomTitle;
+        for(const item of document.querySelectorAll('[data-i18n]'))item.textContent=t[item.dataset.i18n];
+        for(const item of document.querySelectorAll('[data-launch]'))item.href=item.dataset.launch+'?ui='+selected;
+        for(const button of document.querySelectorAll('[data-language]'))button.setAttribute('aria-pressed',String(button.dataset.language===selected));
+        document.querySelector('.language-switch').setAttribute('aria-label',t.language);
+        message.textContent=opened?t.randomOpened:t.randomFallback;
+        i18n.saveLanguage(selected);
+        try{const url=new URL(location.href);url.searchParams.set('ui',selected);history.replaceState(null,'',url);}catch{}
+    }
+    if(i18n){
+        for(const button of document.querySelectorAll('[data-language]'))button.addEventListener('click',()=>setLanguage(button.dataset.language));
+        const explicit=new URLSearchParams(location.search).get('ui');
+        const saved=i18n.loadLanguage();
+        if(explicit!=='ru' && explicit!=='en' && saved && saved!==selected)setLanguage(saved);
+    }
+    function scheduleRecheck() {
+        if(requested) return;
+        requested=true;
+        fetch(link.dataset.recheck,{method:'POST',headers:{'Content-Type':'application/json'},
+            credentials:'omit',cache:'no-store',keepalive:true,
+            body:JSON.stringify({pageId:Number(link.dataset.page),token:link.dataset.token,deferred:true})
+        }).then(response=>{if(!response.ok) requested=false;}).catch(()=>{requested=false;});
+    }
+    link.addEventListener('click',scheduleRecheck);
+    // Opening a blank tab lets us distinguish popup blocking. Sever the opener
+    // before navigating; the original Toolforge page remains in place.
+    try {
+        const tab=window.open('about:blank','_blank');
+        if(tab) {
+            tab.opener=null;
+            tab.location.replace(link.href);
+            opened=true;
+            message.textContent=i18n?i18n.messages[selected].randomOpened:${JSON.stringify(t.randomOpened)};
+            scheduleRecheck();
+        }
+    } catch { /* The normal target=_blank link is always available. */ }
+})();
+</script></body></html>`);
+}
+
+function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
+    if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAROFICATOR_API_SECRET must contain at least 32 bytes');
+    const languages=config.languages || ['ru'];
+    // A single global HTTP limit, even when additional languages are enabled.
+    let inFlight=0,windowStart=Date.now(),requests=0;
+    const statsCache=new Map();
+    const immediate=runImmediate && createImmediateRechecks(runImmediate,{...immediateOptions,
+        onComplete(language) { statsCache.delete(language); },
+        onError(language,error) { console.error(JSON.stringify({event:'immediate_maintenance_failed',language,code:String(error.code||error.name)})); }
+    });
+    let engineCache=null;
+    const maxTextBytes=config.maxTextBytes || 2100000;
+    const send=(res,status,data,headers={})=>{
+        res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
+            'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...headers});
+        res.end(JSON.stringify(data));
+    };
+    const routes=language=>{
+        const base=`/wikipedia/${language}`;
+        return {wiki:wikipedia(language).database,randomPage:`${base}/randomPage`,randomPageName:`${base}/randomPageName`,
+            recheckPage:`${base}/recheckPage`,stats:`${base}/stats`,readyz:`${base}/readyz`};
+    };
+    const server=http.createServer({maxHeaderSize:8192},async(req,res)=>{
+        let path,ui;
+        try {const url=new URL(req.url,'http://localhost');path=url.pathname;ui=normalize(url.searchParams.get('ui'));}
+        catch {send(res,400,{error:'INVALID_REQUEST_TARGET'});return;}
+        const match=/^\/wikipedia\/([a-z]+)(?:\/(.*))?$/.exec(path);
+        const language=match?.[1];
+        const repository=languages.includes(language) && repositories.get(language);
+        const wiki=repository?wikipedia(language):null;
+        const route=match?.[2] || '';
+        const origin=req.headers.origin;
+        const origins=new Set(wiki?[wiki.origin,wiki.mobileOrigin,config.publicUrl].filter(Boolean):[]);
+        if(origin && origins.has(origin)) {
+            res.setHeader('Access-Control-Allow-Origin',origin);
+            res.setHeader('Vary','Origin');
+        }
+        if(req.method==='OPTIONS') {
+            if(!repository) {send(res,404,{error:'NOT_FOUND'});return;}
+            if(!origins.has(origin)) {send(res,403,{error:'ORIGIN_NOT_ALLOWED'});return;}
+            res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'600'});
+            res.end();return;
+        }
+        if(req.method==='GET' && assets.has(path)) {
+            const asset=assets.get(path);
+            res.writeHead(200,{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'none'; worker-src 'none'"});
+            res.end(asset.body);return;
+        }
+        if(path==='/healthz' && req.method==='GET') {send(res,200,{status:'ok'});return;}
+        if(Date.now()-windowStart>=60000) {windowStart=Date.now();requests=0;}
+        if(++requests>60 || inFlight>=2) {send(res,429,{error:'RATE_LIMITED'},{'Retry-After':'60'});return;}
+        inFlight++;
+        try {
+            if(req.method==='GET' && path==='/assets/pairifier-engine.js') {
+                // Only public, validated code is served. Never accept article text here.
+                // Reuse the same active revision as the first enabled wiki; cache briefly.
+                const primary=languages[0];
+                if(!engineCache || Date.now()-engineCache.at>=60000) {
+                    const engine=await repositories.get(primary).engine();
+                    if(!engine) {send(res,503,{error:'NOT_INITIALIZED'},{'Retry-After':'60'});return;}
+                    const revisionId=Number(engine.revision_id);
+                    if(!Number.isSafeInteger(revisionId) || revisionId<1 || typeof engine.version!=='string' || Number(engine.api_version)!==1 || typeof engine.source!=='string' || Buffer.byteLength(engine.source,'utf8')>2000000 || createHash('sha256').update(engine.source,'utf8').digest('hex')!==engine.sha256) throw new Error('Invalid stored analyzer');
+                    const metadata={revisionId,version:engine.version,maxTextBytes,language:primary};
+                    engineCache={at:Date.now(),body:`${engine.source}\n;globalThis.__pairificationEngine=Object.freeze(${JSON.stringify(metadata)});\n`};
+                }
+                res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'none'"});
+                res.end(engineCache.body);return;
+            }
+            if(req.method==='GET' && path==='/') {
+                const info={name:'Paroficator Toolforge',version,license,licenseUrl,sourceUrl,languages:Object.fromEntries(languages.map(lang=>[lang,routes(lang)])),
+                    description:messages[ui].description};
+                // Preserve JSON for clients without an explicit HTML request.
+                if ((req.headers.accept || '').split(',').some(value=>{
+                    const [media,...parameters]=value.trim().toLowerCase().split(';');
+                    return media.trim()==='text/html' && !parameters.some(parameter=>/^q\s*=\s*0(?:\.0*)?$/.test(parameter.trim()));
+                })) homeDocument(res,info,maxTextBytes,ui);
+                else send(res,200,info,{'Vary':'Accept'});
+                return;
+            }
+            if(!repository) {send(res,404,{error:'NOT_FOUND'});return;}
+            if(req.method==='GET' && route==='') {send(res,200,{version,license,licenseUrl,sourceUrl,language,...routes(language)});return;}
+            if(req.method==='GET' && route==='readyz') {
+                const revision=await repository.state('active_engine');
+                send(res,revision?200:503,{ready:Boolean(revision),language,analyzerRevisionId:revision});return;
+            }
+            if(req.method==='GET' && route==='stats') {
+                let cached=statsCache.get(language);
+                if(!cached || Date.now()-cached.at>60000) {cached={data:await repository.status(),at:Date.now()};statsCache.set(language,cached);}
+                send(res,200,cached.data);return;
+            }
+            if(req.method==='GET' && ['randomPageName','randomPage'].includes(route)) {
+                const page=await repository.randomPage();
+                if(!page) {
+                    const ready=await repository.state('active_engine');
+                    send(res,ready?404:503,{error:ready?'NO_CANDIDATES':'NOT_INITIALIZED'});return;
+                }
+                const pageId=Number(page.page_id),revisionId=Number(page.page_revision_id);
+                const token=signToken(pageId,revisionId,config.secret,config.tokenTtlSeconds,Date.now(),language);
+                if(route==='randomPage') {randomPageDocument(res,page,language,token,ui);return;}
+                send(res,200,{
+                    language,wiki:wiki.database,title:page.title,pageId,revisionId,issueCount:page.issue_count,
+                    analyzerRevisionId:Number(page.engine_revision_id),activeAnalyzerRevisionId:page.active_engine_revision_id,
+                    checkedAt:`${page.checked_at.replace(' ','T')}Z`,
+                    lastLiveCheckedAt:page.live_checked_at?`${page.live_checked_at.replace(' ','T')}Z`:null,
+                    source:page.origin,
+                    needsRecheck:page.origin!=='live' || Number(page.engine_revision_id)!==Number(page.active_engine_revision_id),
+                    token,editUrl:pairifierUrl(language,page.title)
+                });return;
+            }
+            if(req.method==='POST' && route==='recheckPage') {
+                if(origin && !origins.has(origin)) throw new HttpError(403,'ORIGIN_NOT_ALLOWED');
+                const body=await requestBody(req);
+                if(!Number.isSafeInteger(body.pageId) || body.pageId<1) throw new HttpError(400,'INVALID_PAGE_ID');
+                if(body.observedRevisionId!==undefined && (!Number.isSafeInteger(body.observedRevisionId) || body.observedRevisionId<1)) throw new HttpError(400,'INVALID_REVISION_ID');
+                if(body.deferred!==undefined && typeof body.deferred!=='boolean') throw new HttpError(400,'INVALID_DEFERRED');
+                if(!verifyToken(body.token,body.pageId,config.secret,Date.now(),language)) throw new HttpError(403,'INVALID_TOKEN');
+                // observedRevisionId is only a hint. A delayed request from the
+                // HTML launcher never postpones an existing immediate request.
+                const result=await (body.deferred?repository.enqueue(body.pageId,true):repository.enqueue(body.pageId));
+                if(result==='missing') throw new HttpError(404,'PAGE_NOT_INDEXED');
+                if(result==='full') {send(res,503,{error:'QUEUE_FULL'},{'Retry-After':'3600'});return;}
+                statsCache.delete(language);
+                send(res,202,{status:'queued',language,pageId:body.pageId,message:messages[ui].queued});
+                // Only a validated, committed immediate request wakes the worker.
+                // HTTP never waits for upstream fetch or analysis.
+                if(!body.deferred) immediate?.notify(language);
+                return;
+            }
+            send(res,404,{error:'NOT_FOUND'});
+        } catch(error) {
+            if(error instanceof HttpError) {
+                if(error.status===413) {res.setHeader('Connection','close');req.resume();}
+                send(res,error.status,{error:error.code});
+            }
+            else {
+                console.error(JSON.stringify({event:'http_failed',language,code:String(error.code||error.name)}));
+                send(res,503,{error:'SERVICE_UNAVAILABLE'},{'Retry-After':'60'});
+            }
+        } finally {inFlight--;}
+    });
+    server.requestTimeout=15000;
+    server.headersTimeout=10000;
+    server.keepAliveTimeout=5000;
+    server.stopImmediateRechecks=()=>immediate?.close() || Promise.resolve();
+    server.once('close',()=>{void server.stopImmediateRechecks();});
+    return server;
+}
+
+if(require.main===module) {
+    const config=loadConfig();
+    const repositories=new Map(config.languages.map(language=>[language,new Repository(loadConfig(process.env,language))]));
+    const {maintain}=require('./jobs.cjs');
+    const server=createServer(config,repositories,{runImmediate:(language,options)=>
+        maintain(loadConfig(process.env,language),repositories.get(language),options)});
+    server.listen(config.port,'0.0.0.0',()=>console.log(JSON.stringify({event:'listening',port:config.port})));
+    const shutdown=()=>{
+        const stopped=server.stopImmediateRechecks();
+        server.close(()=>{void stopped.finally(()=>process.exit(0));});
+        setTimeout(()=>{server.closeAllConnections();process.exit(0);},10000).unref();
+    };
+    process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
+}
+
+module.exports={createServer,requestBody};
