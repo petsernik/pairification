@@ -56,7 +56,7 @@ test('default configuration uses the exact Meta-Wiki script title and Russian Wi
   assert.equal(cfg.scriptApi, META_API);
   assert.equal(cfg.wikiApi, RU_API);
   assert.equal(cfg.publicUrl, 'https://pairification.toolforge.org');
-  assert.equal(loadConfig({PAROFICATOR_PUBLIC_URL: 'http://localhost:8000'}).publicUrl, 'http://localhost:8000');
+  assert.equal(loadConfig({PAIRIFIER_PUBLIC_URL: 'http://localhost:8000'}).publicUrl, 'http://localhost:8000');
 });
 
 test('requests have a valid identifying ASCII User-Agent, maxlag and serial gaps', async () => {
@@ -65,7 +65,7 @@ test('requests have a valid identifying ASCII User-Agent, maxlag and serial gaps
   await client.query({ pageids: '11' });
   assert.equal(state.requests.length, 2);
   assert.equal(state.requests[1].time - state.requests[0].time, 2000);
-  assert.match(state.requests[0].headers.get('user-agent'), /ParoficatorToolforge\/0\.2\.3/);
+  assert.match(state.requests[0].headers.get('user-agent'), /PairifierToolforge\/0\.2\.4/);
   assert.match(state.requests[0].headers.get('user-agent'), /Petsernik/);
   assert.ok(state.requests[0].headers.get('user-agent').includes('https://pairification.toolforge.org'));
   assert.ok(/^[\x20-\x7e]+$/.test(state.requests[0].headers.get('user-agent')));

@@ -21,19 +21,19 @@ Substitute your UNIX username. Do not run the scanner or heavy Node processes on
 
 ## 2. Configuration and ToolsDB
 
-See `.env.example` and [README](../README.md). Toolforge injects `TOOL_TOOLSDB_USER` and `TOOL_TOOLSDB_PASSWORD`. The default database is `${TOOL_TOOLSDB_USER}__paroficator`, using the credential username (e.g. `s12345`), not the tool name. Host: `tools.db.svc.wikimedia.cloud`. `pf-init` creates missing schema without deleting existing data. To check or create a database manually, use `sql tools`, then:
+See `.env.example` and [README](../README.md). Toolforge injects `TOOL_TOOLSDB_USER` and `TOOL_TOOLSDB_PASSWORD`. The default database is `${TOOL_TOOLSDB_USER}__pairifier`, using the credential username (e.g. `s12345`), not the tool name. Host: `tools.db.svc.wikimedia.cloud`. `pf-init` creates missing schema without deleting existing data. To check or create a database manually, use `sql tools`, then:
 
 ```sql
 SELECT SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AS credential_user;
-CREATE DATABASE s12345__paroficator CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+CREATE DATABASE s12345__pairifier CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
 ```
 
-Substitute the actual prefix. Use `PAROFICATOR_DB_NAME` for a nondefault name. Do not append `_p` unless public read access is intentional.
+Substitute the actual prefix. Use `PAIRIFIER_DB_NAME` for a nondefault name. Do not append `_p` unless public read access is intentional.
 
 Create a random signing secret of at least 32 bytes through Envvars on initial setup only:
 
 ```sh
-openssl rand -hex 32 | toolforge envvars create PAROFICATOR_API_SECRET >/dev/null
+openssl rand -hex 32 | toolforge envvars create PAIRIFIER_API_SECRET >/dev/null
 ```
 
 Retain it across restarts. Replacing it invalidates old tokens. To supply an existing value use the hidden interactive prompt; do not publish the output. Never commit secrets, put them in command arguments, or include them in browser code. Visitors only receive scoped tokens.
@@ -41,7 +41,7 @@ Retain it across restarts. Replacing it invalidates old tokens. To supply an exi
 The default URL is already correct for `pairification`. If necessary:
 
 ```sh
-toolforge envvars create PAROFICATOR_PUBLIC_URL 'https://pairification.toolforge.org'
+toolforge envvars create PAIRIFIER_PUBLIC_URL 'https://pairification.toolforge.org'
 ```
 
 Do not change platform `TOOL_*` variables. Restart processes after Envvars changes. Avoid publishing `envvars list` output, as it may contain credentials. Local `.env` is ignored by Git.
@@ -66,7 +66,7 @@ Copy `deploy.sh` into the tool account; see `bash deploy.sh --help`.
 bash deploy.sh install --image 'EXACT_IMAGE_FROM_TOOLFORGE_JOBS_IMAGES'
 ```
 
-It displays quotas, runs initialization and bootstrap as jobs, confirms completion using log markers, registers schedules and starts the web service. If `--wait` times out or logs cannot be read, it stops before changing schedules/webservice. The job may still be running; inspect `toolforge jobs show` and `toolforge jobs logs`. The helper neither prints secrets nor flushes all jobs. `PAROFICATOR_MAINTAIN_OK` marks completion, not necessarily successful processing of every page; inspect failure counts.
+It displays quotas, runs initialization and bootstrap as jobs, confirms completion using log markers, registers schedules and starts the web service. If `--wait` times out or logs cannot be read, it stops before changing schedules/webservice. The job may still be running; inspect `toolforge jobs show` and `toolforge jobs logs`. The helper neither prints secrets nor flushes all jobs. `PAIRIFIER_MAINTAIN_OK` marks completion, not necessarily successful processing of every page; inspect failure counts.
 
 After a new build:
 
@@ -88,21 +88,21 @@ These are chosen project resources, not guaranteed quotas. Cron macros distribut
 
 Toolforge mounts read-only `/public/dumps`; Russian Wikipedia usually resides in `/public/dumps/public/ruwiki`. If the layout changes, configure the root. For inspection use a runtime shell with NFS mounted, e.g. `toolforge webservice buildservice shell --mount=all` (check `--help` for the actual CLI). Do not copy a complete dump into `$TOOL_DATA_DIR` or extract it to NFS. A dated completed `dumpstatus.json` describes the multistream files and index. Do not mix aggregate and split files.
 
-The scanner commits each completed stream and resumes at the saved offset. A crashed job may repeat the last uncommitted block; DB updates are idempotent. The analyzer revision and manifest are pinned. A fresh pass is allowed only after the minimum interval and when the dump or analyzer changes; no overlapping pass. If a pinned file disappears, a newer completed dump is selected and the same logical pass resumes at its saved page ID, rechecking the boundary group. No new release means wait. Corruption or changed files remain explicit errors. Do not substitute `latest` or pin an old `PAROFICATOR_DUMP_DATE` if you want automatic rollover.
+The scanner commits each completed stream and resumes at the saved offset. A crashed job may repeat the last uncommitted block; DB updates are idempotent. The analyzer revision and manifest are pinned. A fresh pass is allowed only after the minimum interval and when the dump or analyzer changes; no overlapping pass. If a pinned file disappears, a newer completed dump is selected and the same logical pass resumes at its saved page ID, rechecking the boundary group. No new release means wait. Corruption or changed files remain explicit errors. Do not substitute `latest` or pin an old `PAIRIFIER_DUMP_DATE` if you want automatic rollover.
 
 | Limit | Default | Configuration |
 |---|---|---|
-| Interval between new full passes | 30 days | `PAROFICATOR_MIN_SCAN_DAYS` |
-| Daily scan time | 43,200 s | `PAROFICATOR_SCAN_SECONDS` |
-| Compressed XML per session | 2 GiB | `PAROFICATOR_SCAN_BYTES=2147483648` |
-| Read rate | 1 MiB/s | `PAROFICATOR_READ_BYTES_PER_SECOND=1048576` |
-| Analysis rate | 40 pages/s | `PAROFICATOR_SCAN_PAGES_PER_SECOND` |
+| Interval between new full passes | 30 days | `PAIRIFIER_MIN_SCAN_DAYS` |
+| Daily scan time | 43,200 s | `PAIRIFIER_SCAN_SECONDS` |
+| Compressed XML per session | 2 GiB | `PAIRIFIER_SCAN_BYTES=2147483648` |
+| Read rate | 1 MiB/s | `PAIRIFIER_READ_BYTES_PER_SECOND=1048576` |
+| Analysis rate | 40 pages/s | `PAIRIFIER_SCAN_PAGES_PER_SECOND` |
 | Concurrent scanners | 1 | DB lease |
-| Script refresh | Once per 24 h | `PAROFICATOR_ENGINE_REFRESH_HOURS` |
-| Rechecks per maintenance | 10 | `PAROFICATOR_RECHECK_LIMIT` |
-| Rechecks per day | 240 | `PAROFICATOR_RECHECK_DAILY_LIMIT` |
-| All API requests per day | 300 | `PAROFICATOR_API_DAILY_LIMIT` |
-| Minimum request gap | 2,000 ms | `PAROFICATOR_API_GAP_MS` |
+| Script refresh | Once per 24 h | `PAIRIFIER_ENGINE_REFRESH_HOURS` |
+| Rechecks per maintenance | 10 | `PAIRIFIER_RECHECK_LIMIT` |
+| Rechecks per day | 240 | `PAIRIFIER_RECHECK_DAILY_LIMIT` |
+| All API requests per day | 300 | `PAIRIFIER_API_DAILY_LIMIT` |
+| Minimum request gap | 2,000 ms | `PAIRIFIER_API_GAP_MS` |
 
 The scan finishes at a safe group boundary; job timeout is 45,000 seconds. Index/metadata and repeated groups are additional to the XML budget. Full scans may take days or weeks; candidates appear before completion. Measure `scanMetrics` (see [README](../README.md#scan-metrics)); avoid parallel reads to catch up.
 

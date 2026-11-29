@@ -3,7 +3,7 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.2.3** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.2.4** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
 
 ```text
 GET https://pairification.toolforge.org/wikipedia/ru/randomPage
@@ -70,7 +70,7 @@ The client respects `maxlag=5`, `Retry-After`, bounded backoff and daily budgets
 | `src/db.cjs`, `src/schema.cjs` | ToolsDB, short-lived connections and revision consistency |
 | `src/config.cjs`, `.env.example` | Configuration and allowed ranges |
 | `Procfile`, `deploy.sh` | Processes, deployment and scheduled jobs |
-| `browser/paroficator-toolforge.js` | Optional Wikipedia add-on and publication notifications |
+| `browser/pairifier-toolforge.js` | Optional Wikipedia add-on and publication notifications |
 | `test/` | Automated tests, SQL bootstrap and opt-in integration tests |
 | [Toolforge](docs/TOOLFORGE.md) | Deployment and operation |
 | [Browser](docs/BROWSER.md) | Wiki add-on setup |
@@ -96,7 +96,7 @@ become pairification
 toolforge jobs quota
 ```
 
-Configure a random `PAROFICATOR_API_SECRET` through Envvars. Toolforge provides `TOOL_TOOLSDB_USER` and `TOOL_TOOLSDB_PASSWORD`; no Wikipedia password is needed.
+Configure a random `PAIRIFIER_API_SECRET` through Envvars. Toolforge provides `TOOL_TOOLSDB_USER` and `TOOL_TOOLSDB_PASSWORD`; no Wikipedia password is needed.
 
 ### 2. Build and install
 
@@ -129,7 +129,7 @@ It shares the daily budget and scanner lease. Never run the actual scan on the l
 
 ### 4. Optional wiki add-on
 
-Publish `browser/paroficator-toolforge.js`, e.g. at `Участник:Petsernik/paroficator-toolforge.js`, and import it alongside Pairifier. See [Browser](docs/BROWSER.md). Adjust `BASE` if the tool name differs.
+Publish `browser/pairifier-toolforge.js`, e.g. at `Участник:Petsernik/pairifier-toolforge.js`, and import it alongside Pairifier. See [Browser](docs/BROWSER.md). Adjust `BASE` if the tool name differs.
 
 ## HTTP API
 
@@ -186,7 +186,7 @@ Errors: `400` invalid input; `403` invalid token/origin; `404` no candidates or 
 
 Only `ru` is enabled by default. Routes are `/wikipedia/<language>/…`; old unscoped routes return 404. `src/wikis.cjs` explicitly registers `ru` and experimental `en`, with separate article API, domain and dump directory. All use the Meta-Wiki analyzer. `pf_ru_pages`, `pf_ru_queue`, `pf_ru_scans`, `pf_ru_state`, `pf_ru_engines` and their `pf_en_*` counterparts isolate page IDs and results. Tokens and stats caches are scoped by edition. `pf_budgets` and `pf_leases` remain shared; enabling English does not multiply quotas. The manifest must belong to the selected wiki.
 
-Set `PAROFICATOR_LANGUAGES=ru,en` and, if needed, `PAROFICATOR_DUMPS_ROOT_EN` / `PAROFICATOR_DUMP_DATE_EN`. Scheduled initialization and bootstrap cover all enabled editions. Scan selection rotates by UTC day, maintenance by UTC hour. If the preferred edition has no new scan or completed dump, `scan auto` may use the free session for the other. Explicit `init en`, `maintain en`, `scan en`, `status en` also share budgets. English dumps and English diagnostic quality have not been validated end-to-end. The optional wiki add-on targets Russian Wikipedia; the UI language is independent.
+Set `PAIRIFIER_LANGUAGES=ru,en` and, if needed, `PAIRIFIER_DUMPS_ROOT_EN` / `PAIRIFIER_DUMP_DATE_EN`. Scheduled initialization and bootstrap cover all enabled editions. Scan selection rotates by UTC day, maintenance by UTC hour. If the preferred edition has no new scan or completed dump, `scan auto` may use the free session for the other. Explicit `init en`, `maintain en`, `scan en`, `status en` also share budgets. English dumps and English diagnostic quality have not been validated end-to-end. The optional wiki add-on targets Russian Wikipedia; the UI language is independent.
 
 ## Scan metrics
 

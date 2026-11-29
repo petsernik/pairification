@@ -12,7 +12,7 @@ npm ci
 npm test
 ```
 
-Connection and transaction tests use a mock MariaDB connector in the test process only. They check closure after success/errors, rollback and preservation of the original error, disposal of failed connections and failure before network access when configuration is missing. Real MariaDB integration tests are skipped unless explicitly configured. The optional real analyzer test also requires `PAROFICATOR_REAL_SOURCE` pointing to the downloaded script; it is not part of the archive. Skipped tests do not count as real-world verification.
+Connection and transaction tests use a mock MariaDB connector in the test process only. They check closure after success/errors, rollback and preservation of the original error, disposal of failed connections and failure before network access when configuration is missing. Real MariaDB integration tests are skipped unless explicitly configured. The optional real analyzer test also requires `PAIRIFIER_REAL_SOURCE` pointing to the downloaded script; it is not part of the archive. Skipped tests do not count as real-world verification.
 
 ## Integration tests with a disposable MariaDB instance
 
@@ -59,7 +59,7 @@ For an extracted MariaDB distribution supply `--basedir` if needed. The generato
 
 `node --test test/server.test.cjs test/checker.test.cjs` verifies HTML and JSON, both UI languages, assets, Worker behavior and no text submission. Open `/?ui=ru` and `/?ui=en` in a browser; switch languages after checking a text and confirm text and highlights remain. Test long text, scrollbar, viewport resizing, dark mode and narrow mobile widths. Browser-model tests are not a substitute for visual verification.
 
-For incremental checking, check several paragraphs, edit only one, and verify the others keep their colors immediately and after the next explicit check. The edited paragraph must remain uncolored while idle, after undo, and after toggling matched pairs; none of these actions may start a check. Split and merge paragraphs using blank lines, insert text before existing paragraphs, and type rapidly to verify stale responses cannot replace the current highlights. The optional `PAROFICATOR_REAL_SOURCE` test compares the incremental results with the full report from the supplied Pairifier source.
+For incremental checking, check several paragraphs, edit only one, and verify the others keep their colors immediately and after the next explicit check. The edited paragraph must remain uncolored while idle, after undo, and after toggling matched pairs; none of these actions may start a check. Split and merge paragraphs using blank lines, insert text before existing paragraphs, and type rapidly to verify stale responses cannot replace the current highlights. The optional `PAIRIFIER_REAL_SOURCE` test compares the incremental results with the full report from the supplied Pairifier source.
 
 ## Immediate rechecks
 

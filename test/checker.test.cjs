@@ -49,7 +49,7 @@ test('home loads local assets, reserves an editable fixed viewport and preserves
         const response=await fetch(base+'/assets/'+asset);assert.equal(response.status,200);assert.equal(response.headers.get('x-content-type-options'),'nosniff');assert.equal(response.headers.get('cross-origin-resource-policy'),'same-origin');
     }
     assert.match(await (await fetch(base+'/assets/checker.css')).text(),/\.editor\{[^}]+height:clamp\(/);
-    assert.equal((await (await fetch(base+'/')).json()).version,'0.2.3');assert.equal(reads(),0);
+    assert.equal((await (await fetch(base+'/')).json()).version,'0.2.4');assert.equal(reads(),0);
 });
 test('active verified engine is loaded only once in the cache window and full highlights use native core',async t=>{
     const {base,reads}=await serve(t);const response=await fetch(base+'/assets/pairifier-engine.js');
@@ -108,7 +108,7 @@ test('both interface languages render complete HTML without enabling another wik
     const {messages}=require('../public/i18n.js');
     assert.deepEqual(Object.keys(messages.ru).sort(),Object.keys(messages.en).sort());
     const json=await (await fetch(base+'/?ui=en')).json();assert.deepEqual(Object.keys(json.languages),['ru']);
-    assert.equal(json.version,'0.2.3');
+    assert.equal(json.version,'0.2.4');
 });
 
 function uiFixture(){
@@ -274,8 +274,8 @@ test('stale worker result cannot overwrite a newer edit; latest request is proce
 });
 
 test('optional real Pairifier: paragraph checks agree with full-document diagnostics and highlights',
-    {skip:!process.env.PAROFICATOR_REAL_SOURCE},()=>{
-    const raw=readFileSync(process.env.PAROFICATOR_REAL_SOURCE,'utf8');
+    {skip:!process.env.PAIRIFIER_REAL_SOURCE},()=>{
+    const raw=readFileSync(process.env.PAIRIFIER_REAL_SOURCE,'utf8');
     const context=vm.createContext({module:{exports:{}}});vm.runInContext(raw,context);
     const api=context.module.exports;
     assert.equal(typeof api.core.highlightRanges,'function');

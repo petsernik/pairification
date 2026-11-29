@@ -126,7 +126,7 @@ function randomPageDocument(res,page,language,token,ui) {
 }
 
 function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
-    if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAROFICATOR_API_SECRET must contain at least 32 bytes');
+    if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAIRIFIER_API_SECRET must contain at least 32 bytes');
     const languages=config.languages || ['ru'];
     // A single global HTTP limit, even when additional languages are enabled.
     let inFlight=0,windowStart=Date.now(),requests=0;
@@ -194,7 +194,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
                 res.end(engineCache.body);return;
             }
             if(req.method==='GET' && path==='/') {
-                const info={name:'Paroficator Toolforge',version,license,licenseUrl,sourceUrl,languages:Object.fromEntries(languages.map(lang=>[lang,routes(lang)])),
+                const info={name:'Pairifier Toolforge',version,license,licenseUrl,sourceUrl,languages:Object.fromEntries(languages.map(lang=>[lang,routes(lang)])),
                     description:messages[ui].description};
                 // Preserve JSON for clients without an explicit HTML request.
                 if ((req.headers.accept || '').split(',').some(value=>{

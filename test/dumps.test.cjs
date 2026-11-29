@@ -13,7 +13,7 @@ const decode = (name) => Buffer.from(fixture[name], 'base64');
 const aggregate = () => Buffer.concat(['group1', 'group2', 'group3'].map(decode));
 
 async function setup(t) {
-  const temporary = await fsp.mkdtemp(path.join(os.tmpdir(), 'paroficator-dumps-test-'));
+  const temporary = await fsp.mkdtemp(path.join(os.tmpdir(), 'pairifier-dumps-test-'));
   const root = path.join(temporary, 'ruwiki');
   await fsp.mkdir(root);
   t.after(() => fsp.rm(temporary, { recursive: true, force: true }));

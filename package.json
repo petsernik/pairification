@@ -1,6 +1,6 @@
 {
-  "name": "paroficator-toolforge",
-  "version": "0.2.3",
+  "name": "pairifier-toolforge",
+  "version": "0.2.4",
   "private": true,
   "description": "Language-scoped Toolforge index of Wikipedia articles requiring Pairifier review (ru by default)",
   "license": "AGPL-3.0-or-later",

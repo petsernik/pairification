@@ -63,7 +63,7 @@ class WikiClient {
                 let response, body, networkError;
                 try {
                     response=await this.fetch(url,{
-                        headers:{'User-Agent':`ParoficatorToolforge/${version} (${new URL(this.config.contactUrl).href}; ${this.config.publicUrl})`,Accept:'application/json'},
+                        headers:{'User-Agent':`PairifierToolforge/${version} (${new URL(this.config.contactUrl).href}; ${this.config.publicUrl})`,Accept:'application/json'},
                         signal:AbortSignal.timeout(20000), redirect:'error'
                     });
                     // Busy responses may be HTML. Their HTTP status still controls backoff.

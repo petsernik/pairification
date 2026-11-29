@@ -12,9 +12,9 @@ function wikipedia(language) {
     return WIKIPEDIAS[language];
 }
 function enabledLanguages(env = process.env) {
-    const languages = (env.PAROFICATOR_LANGUAGES || 'ru').split(',').map(v => v.trim());
+    const languages = (env.PAIRIFIER_LANGUAGES || 'ru').split(',').map(v => v.trim());
     if (!languages.length || !languages.includes('ru') || new Set(languages).size !== languages.length) {
-        throw new Error('PAROFICATOR_LANGUAGES must contain ru and no duplicates');
+        throw new Error('PAIRIFIER_LANGUAGES must contain ru and no duplicates');
     }
     for (const language of languages) wikipedia(language);
     return languages;

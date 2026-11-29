@@ -8,8 +8,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 // A browser API test harness, not a production execution sandbox.
-const source = fs.readFileSync(path.join(__dirname, '../browser/paroficator-toolforge.js'), 'utf8');
-const KEY = 'petsernik.paroficator.toolforge.assignments.v2.ru';
+const source = fs.readFileSync(path.join(__dirname, '../browser/pairifier-toolforge.js'), 'utf8');
+const KEY = 'petsernik.pairifier.toolforge.assignments.v2.ru';
 const assignment = overrides => ({
     pageId: 10, baseRevisionId: 100, token: 'a'.repeat(64),
     assignedAt: Date.now(), attempts: 0, lastAttemptAt: 0, ...overrides
@@ -73,7 +73,7 @@ async function browser(options = {}) {
             };
         }
     };
-    vm.runInNewContext(source, { window: root, URL, AbortController }, { filename: 'paroficator-toolforge.js' });
+    vm.runInNewContext(source, { window: root, URL, AbortController }, { filename: 'pairifier-toolforge.js' });
     await flush();
     return { storage, calls, notifications, hooks, clicks, config };
 }

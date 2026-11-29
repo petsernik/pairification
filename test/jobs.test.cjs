@@ -101,7 +101,7 @@ function config(extra = {}) {
 }
 
 async function tinyDump(t, date = '20261101', options = {}) {
-    const directory = options.root ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'paroficator-jobs-test-'));
+    const directory = options.root ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'pairifier-jobs-test-'));
     if(directory) t.after(() => fs.rm(directory, { recursive: true, force: true }));
     const root = options.root || path.join(directory, 'ruwiki');
     const dated = path.join(root, date);
@@ -312,9 +312,9 @@ test('maintenance detector failure leaves the old database result intact', async
 test('configuration enforces conservative minimum intervals and UTC database timestamps', () => {
     assert.equal(loadConfig({}).minScanDays, 30);
     assert.equal(loadConfig({}).engineRefreshHours, 24);
-    assert.throws(() => loadConfig({ PAROFICATOR_MIN_SCAN_DAYS: '29' }));
-    assert.throws(() => loadConfig({ PAROFICATOR_ENGINE_REFRESH_HOURS: '23' }));
-    assert.throws(() => loadConfig({ PAROFICATOR_API_GAP_MS: '1000' }));
+    assert.throws(() => loadConfig({ PAIRIFIER_MIN_SCAN_DAYS: '29' }));
+    assert.throws(() => loadConfig({ PAIRIFIER_ENGINE_REFRESH_HOURS: '23' }));
+    assert.throws(() => loadConfig({ PAIRIFIER_API_GAP_MS: '1000' }));
     assert.equal(timestampMs('2026-11-01 12:00:00'), Date.parse('2026-11-01T12:00:00Z'));
 });
 

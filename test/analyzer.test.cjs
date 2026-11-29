@@ -120,11 +120,11 @@ test('child has no parent credentials, cannot read unrelated files, write or spa
     t.after(() => fs.rm(directory, { recursive: true, force: true }));
     const secret = path.join(directory, 'secret.txt');
     await fs.writeFile(secret, 'credential');
-    const previous = process.env.PAROFICATOR_TEST_SECRET;
-    process.env.PAROFICATOR_TEST_SECRET = 'must not reach checker';
+    const previous = process.env.PAIRIFIER_TEST_SECRET;
+    process.env.PAIRIFIER_TEST_SECRET = 'must not reach checker';
     try {
         const source = `
-            if (process.env.PAROFICATOR_TEST_SECRET || process.env.NODE_OPTIONS || process.env.HOME || process.env.TOOL_TOOLSDB_PASSWORD) {
+            if (process.env.PAIRIFIER_TEST_SECRET || process.env.NODE_OPTIONS || process.env.HOME || process.env.TOOL_TOOLSDB_PASSWORD) {
                 throw new Error('inherited environment');
             }
             const fs = require('node:fs');
@@ -142,14 +142,14 @@ test('child has no parent credentials, cannot read unrelated files, write or spa
         const analyzer = await make(t, { source });
         assert.equal((await analyzer.check('correct')).balanced, true);
     } finally {
-        if (previous === undefined) { delete process.env.PAROFICATOR_TEST_SECRET; }
-        else { process.env.PAROFICATOR_TEST_SECRET = previous; }
+        if (previous === undefined) { delete process.env.PAIRIFIER_TEST_SECRET; }
+        else { process.env.PAIRIFIER_TEST_SECRET = previous; }
     }
 });
 
 test('optional real wiki revision passes smoke checks and retains UTF-16 offsets',
-    { skip: !process.env.PAROFICATOR_REAL_SOURCE }, async t => {
-        const source = await fs.readFile(process.env.PAROFICATOR_REAL_SOURCE, 'utf8');
+    { skip: !process.env.PAIRIFIER_REAL_SOURCE }, async t => {
+        const source = await fs.readFile(process.env.PAIRIFIER_REAL_SOURCE, 'utf8');
         const analyzer = await make(t, { source, revisionId: 156285335 });
         assert.equal((await analyzer.check('<nowiki>«(</nowiki>')).balanced, true);
         const report = await analyzer.check('«\n\n»');

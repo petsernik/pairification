@@ -4,9 +4,9 @@
  * Исходный pairifier.js и его API изменять не требуется.
  *
  * После публикации этого файла, например, на странице
- * [[Участник:Petsernik/paroficator-toolforge.js]] добавьте в common.js:
+ * [[Участник:Petsernik/pairifier-toolforge.js]] добавьте в common.js:
  * mw.loader.load('https://meta.wikimedia.org/w/index.php?title=User:Petsernik/pairifier.js&action=raw&ctype=text/javascript');
- * importScript('Участник:Petsernik/paroficator-toolforge.js');
+ * importScript('Участник:Petsernik/pairifier-toolforge.js');
  *
  * Выдаёт статью по нажатию ссылки в «Инструментах». Текст не изменяет,
  * Открывает статью с параметром edit-with-pairifier; запуск выполняет сам Pairifier.
@@ -16,9 +16,9 @@
 (function (root, mw) {
     'use strict';
 
-    if (!mw || root.petsernikParoficatorToolforgeLoaded ||
+    if (!mw || root.petsernikPairifierToolforgeLoaded ||
             root.location.origin !== 'https://ru.wikipedia.org') { return; }
-    root.petsernikParoficatorToolforgeLoaded = true;
+    root.petsernikPairifierToolforgeLoaded = true;
 
     // Localize the optional wiki add-on independently of the tool's UI language.
     const english = /^en(?:$|[-_])/i.test(String(mw.config.get('wgUserLanguage') || 'ru'));
@@ -27,7 +27,7 @@
     const BASE = 'https://pairification.toolforge.org';
     const WIKI_ORIGIN = 'https://ru.wikipedia.org';
     const API_PATH = '/wikipedia/ru';
-    const STORAGE_KEY = 'petsernik.paroficator.toolforge.assignments.v2.ru';
+    const STORAGE_KEY = 'petsernik.pairifier.toolforge.assignments.v2.ru';
     const MAX_ASSIGNMENTS = 20;
     const ASSIGNMENT_TTL = 7 * 24 * 60 * 60 * 1000;
     const RETRY_DELAY = 5 * 60 * 1000;
@@ -168,7 +168,7 @@
             const message = error.name === 'AbortError'
                 ? msg("Сервис Парофикатора не ответил за 15 секунд. Попробуйте позже.", "The Pairifier service did not respond within 15 seconds. Try again later.")
                 : error.message || msg("Не удалось связаться с сервисом Парофикатора.", "Could not reach the Pairifier service.");
-            mw.notify(message, { type: 'warn', tag: 'paroficator-toolforge-next' });
+            mw.notify(message, { type: 'warn', tag: 'pairifier-toolforge-next' });
         } finally { navigating = false; }
     }
 
@@ -204,7 +204,7 @@
         if (!writeAssignments(assignments)) {
             rechecking = false;
             mw.notify(msg("Временное хранилище браузера недоступно. Автоматическое уведомление Парофикатора о новой ревизии не отправлено.", "Browser session storage is unavailable. The automatic revision notification was not sent."),
-            { type: 'warn', tag: 'paroficator-toolforge-recheck' });
+            { type: 'warn', tag: 'pairifier-toolforge-recheck' });
             return;
         }
         try {
@@ -224,21 +224,21 @@
             writeAssignments(readAssignments().filter(item =>
                 item.pageId !== assignment.pageId || item.token !== assignment.token));
             mw.notify(msg("Статья поставлена в очередь перепроверки Парофикатора. База обновится после серверной проверки опубликованного текста.", "The article is queued for rechecking. The database will update after the server checks the published text."),
-            { tag: 'paroficator-toolforge-recheck' });
+            { tag: 'pairifier-toolforge-recheck' });
         } catch (error) {
             // Keep the assignment. A later page load may retry, never a busy loop.
             const retryMessage = assignment.attempts < MAX_ATTEMPTS
                 ? msg("Он сохранён для следующего просмотра этой статьи; повторная попытка возможна через пять минут.", "The request is retained for the next view of this article; a retry is possible in five minutes.")
                 : msg("Лимит автоматических повторов исчерпан. Сервер проверит статью при следующей выдаче или обновлении базы.", "Automatic retries are exhausted. The server will recheck the article during routine maintenance or a database update.");
             mw.notify(msg("Запрос на перепроверку Парофикатора пока не доставлен. ", "The Pairifier recheck request has not been delivered yet. ") + retryMessage,
-            { type: 'warn', tag: 'paroficator-toolforge-recheck' });
+            { type: 'warn', tag: 'pairifier-toolforge-recheck' });
         } finally { rechecking = false; }
     }
 
     function initialize() {
         readAssignments();
         const link = mw.util.addPortletLink('p-tb', BASE + '/',
-            msg("Случайная статья для парофикации", "Random article for pairing review"), 't-paroficator-random',
+            msg("Случайная статья для парофикации", "Random article for pairing review"), 't-pairifier-random',
             msg("Открыть статью из очереди Парофикатора в редакторе викитекста", "Open an article from the Pairifier queue in the wikitext editor"));
         if (link) { link.addEventListener('click', nextPage); }
         // The documented hook fires only after a successful save. MediaWiki must

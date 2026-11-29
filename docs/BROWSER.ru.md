@@ -3,7 +3,7 @@
 
 [English](BROWSER.md) | **Русский**
 
-`browser/paroficator-toolforge.js` — отдельное дополнение к существующему
+`browser/pairifier-toolforge.js` — отдельное дополнение к существующему
 [`User:Petsernik/pairifier.js` в Meta-Wiki](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js). Исходный Парофикатор и его API остаются прежними.
 Файл входит в проект, но сам себя в Википедию не публикует и не устанавливает.
 
@@ -16,12 +16,12 @@
 2. Если инструмент зарегистрирован под другим именем, поменяйте константу `BASE`
    в дополнении. Она должна указывать на ваш HTTPS-сервис Toolforge.
 3. Опубликуйте содержимое файла, например, на своей wiki-странице
-   `Участник:Petsernik/paroficator-toolforge.js`.
+   `Участник:Petsernik/pairifier-toolforge.js`.
 4. Добавьте в свой `common.js`:
 
    ```js
    mw.loader.load('https://meta.wikimedia.org/w/index.php?title=User:Petsernik/pairifier.js&action=raw&ctype=text/javascript');
-   importScript('Участник:Petsernik/paroficator-toolforge.js');
+   importScript('Участник:Petsernik/pairifier-toolforge.js');
    ```
 
 Если первый импорт уже есть, повторять его не нужно. Дополнение не зависит от
@@ -87,7 +87,7 @@ MediaWiki определяет `postEdit` как событие после ус�
 Используется только `sessionStorage`, ключ:
 
 ```text
-petsernik.paroficator.toolforge.assignments.v2.ru
+petsernik.pairifier.toolforge.assignments.v2.ru
 ```
 
 Хранятся не более 20 последних назначений сроком до 7 дней. Настройки учётной

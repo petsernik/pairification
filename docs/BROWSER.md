@@ -3,7 +3,7 @@
 
 **English** | [Русский](BROWSER.ru.md)
 
-`browser/paroficator-toolforge.js` is an optional add-on to [`User:Petsernik/pairifier.js` on Meta-Wiki](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js). The original script and API do not need modification. The add-on is included here, not automatically published or installed.
+`browser/pairifier-toolforge.js` is an optional add-on to [`User:Petsernik/pairifier.js` on Meta-Wiki](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js). The original script and API do not need modification. The add-on is included here, not automatically published or installed.
 
 The add-on follows the MediaWiki interface language (English or Russian); it still targets Russian Wikipedia.
 
@@ -11,12 +11,12 @@ The add-on follows the MediaWiki interface language (English or Russian); it sti
 
 1. Deploy the server, activate the analyzer and populate candidates by scanning a dump. The default tool name is `pairification`.
 2. If the tool has a different name, set `BASE` in the add-on to your HTTPS Toolforge service.
-3. Publish the add-on, for example at `Участник:Petsernik/paroficator-toolforge.js`.
+3. Publish the add-on, for example at `Участник:Petsernik/pairifier-toolforge.js`.
 4. Add to your `common.js`:
 
 ```js
 mw.loader.load('https://meta.wikimedia.org/w/index.php?title=User:Petsernik/pairifier.js&action=raw&ctype=text/javascript');
-importScript('Участник:Petsernik/paroficator-toolforge.js');
+importScript('Участник:Petsernik/pairifier-toolforge.js');
 ```
 
 Skip the first import if already installed. The asynchronous loading order does not matter; the add-on does not call Pairifier methods. Reload Wikipedia: a “Random article for pairing review” link appears in Tools. It obtains a candidate and navigates in the current tab to the article with `?edit-with-pairifier`; Pairifier itself opens the editor and starts according to its implementation. The add-on neither edits nor publishes text, changes summaries, nor assigns hotkeys.
@@ -46,7 +46,7 @@ Only the following data is sent:
 
 ## Storage and retries
 
-Only `sessionStorage` is used, under `petsernik.paroficator.toolforge.assignments.v2.ru`. Up to 20 recent assignments are retained for seven days. Account preferences and `userjs-*` are unchanged. Storage is per tab; closing the tab, clearing storage or opening an independent editor tab may prevent notification, but does not delete server candidates.
+Only `sessionStorage` is used, under `petsernik.pairifier.toolforge.assignments.v2.ru`. Up to 20 recent assignments are retained for seven days. Account preferences and `userjs-*` are unchanged. Storage is per tab; closing the tab, clearing storage or opening an independent editor tab may prevent notification, but does not delete server candidates.
 
 After `202` the assignment is removed. A network failure retains it for another page view, with at least five minutes between attempts and at most six attempts. No endless background polling. Exhausted assignments remain until expiration. Stale-candidate rechecks and new dumps are independent fallback mechanisms. If storage is blocked, a warning and a regular “Open article for pairing review” link are offered; automatic notification will not survive navigation.
 

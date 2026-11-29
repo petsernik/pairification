@@ -56,7 +56,7 @@ async function createAnalyzer({
         throw new AnalyzerError('ANALYZER_NODE_VERSION', 'Node.js 22.13 or newer is required');
     }
 
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'paroficator-checker-'));
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'pairifier-checker-'));
     const sourcePath = path.join(directory, 'source.cjs');
     let child;
     try {

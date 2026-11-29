@@ -8,16 +8,16 @@ const schemaFor=require('../src/schema.cjs');
 const {Repository}=require('../src/db.cjs');
 
 test('registry is explicit and defaults to ru; en requires opt-in and uses separate dump and article API',()=>{
-    const ru=loadConfig({PAROFICATOR_DUMPS_ROOT:'./tmp/ruwiki'});
+    const ru=loadConfig({PAIRIFIER_DUMPS_ROOT:'./tmp/ruwiki'});
     assert.deepEqual(ru.languages,['ru']);
     assert.equal(ru.dumpsRoot,'./tmp/ruwiki');
     assert.throws(()=>loadConfig({},'en'),/not enabled/);
-    const en=loadConfig({PAROFICATOR_LANGUAGES:'ru,en',PAROFICATOR_DUMPS_ROOT:'./tmp/ruwiki',PAROFICATOR_DUMPS_ROOT_EN:'./tmp/enwiki'},'en');
+    const en=loadConfig({PAIRIFIER_LANGUAGES:'ru,en',PAIRIFIER_DUMPS_ROOT:'./tmp/ruwiki',PAIRIFIER_DUMPS_ROOT_EN:'./tmp/enwiki'},'en');
     assert.equal(en.wikiApi,'https://en.wikipedia.org/w/api.php');
     assert.equal(en.wikiDatabase,'enwiki');
     assert.equal(en.dumpsRoot,'./tmp/enwiki');
     assert.equal(en.scriptApi,ru.scriptApi);
-    assert.throws(()=>loadConfig({PAROFICATOR_LANGUAGES:'ru,../bad'}));
+    assert.throws(()=>loadConfig({PAIRIFIER_LANGUAGES:'ru,../bad'}));
     assert.throws(()=>tablesFor('constructor'));
     assert.throws(()=>tablesFor('ru;DROP TABLE foo'));
     assert.equal(pairifierUrl('ru','Название статьи'), 'https://ru.wikipedia.org/wiki/%D0%9D%D0%B0%D0%B7%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5_%D1%81%D1%82%D0%B0%D1%82%D1%8C%D0%B8?edit-with-pairifier');

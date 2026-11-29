@@ -37,10 +37,10 @@ async function main() {
     if(target==='all' && command==='init') {
         for(const language of languages) {
             const config=loadConfig(process.env,language);
-            if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAROFICATOR_API_SECRET must contain at least 32 bytes');
+            if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAIRIFIER_API_SECRET must contain at least 32 bytes');
             await new Repository(config).initialize();
         }
-        console.log('PAROFICATOR_INIT_OK');
+        console.log('PAIRIFIER_INIT_OK');
         return;
     }
     if(command==='maintain' && ['all','auto'].includes(target)) {
@@ -60,20 +60,20 @@ async function main() {
                 throw new Error(`Maintenance for ${language} is already running or cooling down`);
             }
         }
-        console.log('PAROFICATOR_MAINTAIN_OK');
+        console.log('PAIRIFIER_MAINTAIN_OK');
         return;
     }
     const config=loadConfig(process.env,target);
     const repository=new Repository(config);
     switch(command) {
     case 'init':
-        if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAROFICATOR_API_SECRET must contain at least 32 bytes');
+        if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAIRIFIER_API_SECRET must contain at least 32 bytes');
         await repository.initialize();
-        console.log('PAROFICATOR_INIT_OK');
+        console.log('PAIRIFIER_INIT_OK');
         break;
     case 'maintain': {
         const result=await maintain(config,repository,{signal:abort.signal});
-        if(!result.skipped) console.log('PAROFICATOR_MAINTAIN_OK');
+        if(!result.skipped) console.log('PAIRIFIER_MAINTAIN_OK');
         break;
     }
     case 'scan':

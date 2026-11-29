@@ -12,7 +12,7 @@ Usage:
   bash deploy.sh status
 
 EXACT_IMAGE is the short name copied from `toolforge jobs images` after a
-successful build. No image name is guessed. Configure PAROFICATOR_API_SECRET
+successful build. No image name is guessed. Configure PAIRIFIER_API_SECRET
 (at least 32 characters) through Toolforge Envvars before installing.
 
 install: verify DB/config through a job, synchronize the engine once, install
@@ -102,8 +102,8 @@ run_verified_job() {
 }
 
 stamp=$(date -u +%Y%m%d%H%M%S)
-run_verified_job pf-init PAROFICATOR_INIT_OK "pairification-init-$stamp"
-run_verified_job pf-bootstrap PAROFICATOR_MAINTAIN_OK "pairification-bootstrap-$stamp"
+run_verified_job pf-init PAIRIFIER_INIT_OK "pairification-init-$stamp"
+run_verified_job pf-bootstrap PAIRIFIER_MAINTAIN_OK "pairification-bootstrap-$stamp"
 
 jobs_file=$(mktemp /tmp/pairification-jobs.XXXXXXXX.yaml)
 trap 'rm -f "$jobs_file"' EXIT

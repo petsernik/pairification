@@ -23,8 +23,8 @@ test('0.1.4 defaults increase scan allowance but not API or reading limits',()=>
     assert.equal(c.recheckDailyLimit,240);
     assert.equal(c.recheckLimit,10);
     assert.equal(c.engineRefreshHours,24);
-    assert.equal(loadConfig({PAROFICATOR_SCAN_SECONDS:'3600'}).scanSeconds,3600);
-    for(const [key,value] of Object.entries({PAROFICATOR_SCAN_SECONDS:'43201',PAROFICATOR_SCAN_BYTES:'2147483649',PAROFICATOR_SCAN_PAGES_PER_SECOND:'51'})) {
+    assert.equal(loadConfig({PAIRIFIER_SCAN_SECONDS:'3600'}).scanSeconds,3600);
+    for(const [key,value] of Object.entries({PAIRIFIER_SCAN_SECONDS:'43201',PAIRIFIER_SCAN_BYTES:'2147483649',PAIRIFIER_SCAN_PAGES_PER_SECOND:'51'})) {
         assert.throws(()=>loadConfig({[key]:value}));
     }
 });
