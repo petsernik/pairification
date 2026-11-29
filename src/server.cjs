@@ -12,7 +12,7 @@ const {messages,normalize}=require('../public/i18n.js');
 const licenseUrl='https://www.gnu.org/licenses/agpl-3.0.html';
 const {loadConfig}=require('./config.cjs');
 const {Repository}=require('./db.cjs');
-const {signToken,verifyToken}=require('./tokens.cjs');
+const {signToken,verifyTokenClaims}=require('./tokens.cjs');
 const {createImmediateRechecks}=require('./immediate-rechecks.cjs');
 
 class HttpError extends Error { constructor(status,code){super(code);this.status=status;this.code=code;} }
@@ -72,7 +72,7 @@ function randomPageDocument(res,page,language,token,ui) {
     res.end(`<!doctype html>
 <html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t.randomTitle}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js"></script></head>
 <body>${languageHeader(ui)}<main class="launcher panel"><h1 data-i18n="randomHeading">${t.randomHeading}</h1>
-<p><a id="article" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}" data-page="${Number(page.page_id)}" data-token="${escapeHtml(token)}" data-recheck="${escapeHtml(recheck)}">${escapeHtml(page.title)}</a></p>
+<p><a id="article" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}" data-token="${escapeHtml(token)}" data-recheck="${escapeHtml(recheck)}">${escapeHtml(page.title)}</a></p>
 <p id="message">${t.randomFallback}</p>
 <p><a data-launch="/wikipedia/${language}/randomPage" data-i18n="randomAgain" href="/wikipedia/${language}/randomPage?ui=${ui}">${t.randomAgain}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${t.home}</a></p>${sourceNotice(ui)}</main>
 <script nonce="${nonce}">
@@ -105,7 +105,7 @@ function randomPageDocument(res,page,language,token,ui) {
         requested=true;
         fetch(link.dataset.recheck,{method:'POST',headers:{'Content-Type':'application/json'},
             credentials:'omit',cache:'no-store',keepalive:true,
-            body:JSON.stringify({pageId:Number(link.dataset.page),token:link.dataset.token,deferred:true})
+            body:JSON.stringify({token:link.dataset.token,deferred:true})
         }).then(response=>{if(!response.ok) requested=false;}).catch(()=>{requested=false;});
     }
     link.addEventListener('click',scheduleRecheck);
@@ -237,17 +237,20 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
             if(req.method==='POST' && route==='recheckPage') {
                 if(origin && !origins.has(origin)) throw new HttpError(403,'ORIGIN_NOT_ALLOWED');
                 const body=await requestBody(req);
-                if(!Number.isSafeInteger(body.pageId) || body.pageId<1) throw new HttpError(400,'INVALID_PAGE_ID');
+                // Older clients may still include a pageId; it is never the source of identity.
+                if(body.pageId!==undefined && (!Number.isSafeInteger(body.pageId) || body.pageId<1)) throw new HttpError(400,'INVALID_PAGE_ID');
                 if(body.observedRevisionId!==undefined && (!Number.isSafeInteger(body.observedRevisionId) || body.observedRevisionId<1)) throw new HttpError(400,'INVALID_REVISION_ID');
                 if(body.deferred!==undefined && typeof body.deferred!=='boolean') throw new HttpError(400,'INVALID_DEFERRED');
-                if(!verifyToken(body.token,body.pageId,config.secret,Date.now(),language)) throw new HttpError(403,'INVALID_TOKEN');
-                // observedRevisionId is only a hint. A delayed request from the
-                // HTML launcher never postpones an existing immediate request.
-                const result=await (body.deferred?repository.enqueue(body.pageId,true):repository.enqueue(body.pageId));
+                const claims=verifyTokenClaims(body.token,config.secret,Date.now(),language);
+                if(!claims || (body.pageId!==undefined && body.pageId!==claims.pageId)) throw new HttpError(403,'INVALID_TOKEN');
+                // The signed page ID is authoritative; the optional legacy revision hint is ignored.
+                // A delayed request never postpones an existing immediate request.
+                const pageId=claims.pageId;
+                const result=await (body.deferred?repository.enqueue(pageId,true):repository.enqueue(pageId));
                 if(result==='missing') throw new HttpError(404,'PAGE_NOT_INDEXED');
                 if(result==='full') {send(res,503,{error:'QUEUE_FULL'},{'Retry-After':'3600'});return;}
                 statsCache.delete(language);
-                send(res,202,{status:'queued',language,pageId:body.pageId,message:messages[ui].queued});
+                send(res,202,{status:'queued',language,pageId,message:messages[ui].queued});
                 // Only a validated, committed immediate request wakes the worker.
                 // HTTP never waits for upstream fetch or analysis.
                 if(!body.deferred) immediate?.notify(language);

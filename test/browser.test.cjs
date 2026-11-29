@@ -85,7 +85,7 @@ test('a newer currently published revision queues a check and removes its assign
     assert.equal(b.calls[0].url, 'https://pairification.toolforge.org/wikipedia/ru/recheckPage');
     assert.equal(b.calls[0].init.credentials, 'omit');
     assert.deepEqual(JSON.parse(b.calls[0].init.body), {
-        pageId: 10, token: 'a'.repeat(64), observedRevisionId: 101
+        token: 'a'.repeat(64)
     });
     assert.deepEqual(JSON.parse(b.storage.get(KEY)), []);
 });
@@ -160,7 +160,7 @@ test('confirmed AJAX postEdit uses updated MediaWiki revision metadata', async (
     b.hooks.get('postEdit')();
     await flush();
     assert.equal(b.calls.length, 1);
-    assert.equal(JSON.parse(b.calls[0].init.body).observedRevisionId, 102);
+    assert.deepEqual(JSON.parse(b.calls[0].init.body), { token: 'a'.repeat(64) });
 });
 
 test('assignment storage remains bounded and server availability errors do not navigate', async () => {

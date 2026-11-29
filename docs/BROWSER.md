@@ -36,10 +36,10 @@ On selection, the add-on remembers page ID, server-checked revision ID and signe
 
 Edit, preview, old revisions and diffs are excluded from ordinary page-load checks. Null edits do not notify the server. See [MediaWiki postEdit documentation](https://doc.wikimedia.org/mediawiki-core/master/js/Hooks.html#event:postEdit). Finishing Pairifier, skipping a paragraph, closing its panel, or adding a summary does not mean publication.
 
-Only the following data is sent:
+Only the signed token is sent (the page and revision IDs are still stored locally for publication detection):
 
 ```json
-{"pageId":12345,"token":"server-token","observedRevisionId":156300000}
+{"token":"server-token"}
 ```
 
 `202 Accepted` means queued, not corrected. The webservice wakes a background worker immediately after accepting this notification. It fetches and checks published wikitext independently; if unavailable, scheduled maintenance remains the fallback. Another editor's new revision may also trigger a valid recheck.

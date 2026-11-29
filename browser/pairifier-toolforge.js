@@ -211,11 +211,7 @@
             const response = await request(API_PATH + '/recheckPage', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    pageId: assignment.pageId,
-                    token: assignment.token,
-                    observedRevisionId: page.revisionId
-                })
+                body: JSON.stringify({ token: assignment.token })
             });
             if (response.status !== 202) {
                 throw new Error(response.status === 429

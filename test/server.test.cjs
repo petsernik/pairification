@@ -7,7 +7,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { setImmediate: tick } = require('node:timers/promises');
 const { createServer } = require('../src/server.cjs');
-const { signToken, verifyToken } = require('../src/tokens.cjs');
+const { signToken, verifyToken, verifyTokenClaims } = require('../src/tokens.cjs');
 
 const SECRET = 'test-only-secret-material-0123456789abcdef0123456789';
 const config = { secret: SECRET, tokenTtlSeconds: 3600 };
@@ -259,7 +259,7 @@ test('randomPage is an HTML launcher, never a same-tab redirect; safely encodes 
   for (const blocked of [true, false]) {
     const posted = [], navigated = [], handlers = {};
     const tab = { opener: {}, location: { replace: value => { assert.equal(tab.opener,null); navigated.push(value); } } };
-    const link = { href: url, dataset: { page: '10', token: 'test-token', recheck: '/wikipedia/ru/recheckPage' }, addEventListener: (name,fn) => { handlers[name]=fn; } };
+    const link = { href: url, dataset: { token: 'test-token', recheck: '/wikipedia/ru/recheckPage' }, addEventListener: (name,fn) => { handlers[name]=fn; } };
     const message = {};
     vm.runInNewContext(script, {
       document: { getElementById: id => id==='article'?link:message },
@@ -269,7 +269,7 @@ test('randomPage is an HTML launcher, never a same-tab redirect; safely encodes 
     assert.deepEqual(navigated, blocked?[]:[url]);
     assert.equal(posted.length, blocked?0:1);
     handlers.click(); // The actual HTML anchor handles the user's new-tab gesture.
-    assert.deepEqual(posted,[['/wikipedia/ru/recheckPage',{pageId:10,token:'test-token',deferred:true}]]);
+    assert.deepEqual(posted,[['/wikipedia/ru/recheckPage',{token:'test-token',deferred:true}]]);
   }
 });
 
@@ -289,9 +289,9 @@ test('new routes isolate languages, tokens, CORS and stats; disabled and old rou
   const en=(await jsonRequest(base,'/wikipedia/en/randomPageName')).body;
   assert.equal(ru.wiki,'ruwiki'); assert.equal(en.wiki,'enwiki');
   assert.equal(en.editUrl,'https://en.wikipedia.org/wiki/English_article?edit-with-pairifier');
-  assert.equal((await jsonRequest(base,'/wikipedia/en/recheckPage',postOptions({pageId:10,token:ru.token}))).status,403);
-  assert.equal((await jsonRequest(base,'/wikipedia/en/recheckPage',postOptions({pageId:10,token:en.token},{Origin:'https://ru.wikipedia.org'}))).status,403);
-  assert.equal((await jsonRequest(base,'/wikipedia/en/recheckPage',postOptions({pageId:10,token:en.token,deferred:true},{Origin:'http://localhost:8000'}))).status,202);
+  assert.equal((await jsonRequest(base,'/wikipedia/en/recheckPage',postOptions({token:ru.token}))).status,403);
+  assert.equal((await jsonRequest(base,'/wikipedia/en/recheckPage',postOptions({token:en.token},{Origin:'https://ru.wikipedia.org'}))).status,403);
+  assert.equal((await jsonRequest(base,'/wikipedia/en/recheckPage',postOptions({token:en.token,deferred:true},{Origin:'http://localhost:8000'}))).status,202);
   assert.deepEqual(calls,[['en',10,true]]);
   assert.equal((await jsonRequest(base,'/wikipedia/ru/stats')).body.language,'ru');
   assert.equal((await jsonRequest(base,'/wikipedia/en/stats')).body.language,'en');
@@ -305,7 +305,7 @@ test('homepage offers AGPL or later and source links in HTML and preserves defau
   const {base,calls}=await serve(t);
   const source='https://github.com/petsernik/pairification';
   const json=await jsonRequest(base,'/');
-  assert.equal(json.body.version,'0.2.5');
+  assert.equal(json.body.version,'0.2.6');
   assert.equal(json.body.license,'AGPL-3.0-or-later');
   assert.equal(json.body.sourceUrl,source);
   assert.equal(json.headers.get('vary'),'Accept');
@@ -341,12 +341,12 @@ test('public recheck requires the page-bound ticket from random selection, not a
   const {base,calls}=await serve(t);
   const path='/wikipedia/ru/recheckPage';
   assert.equal((await jsonRequest(base,'/wikipedia/ru/checkPage',postOptions({title:candidate.title}))).status,404);
-  assert.equal((await jsonRequest(base,path,postOptions({title:candidate.title}))).status,400);
+  assert.equal((await jsonRequest(base,path,postOptions({title:candidate.title}))).status,403);
   assert.equal((await jsonRequest(base,path,postOptions({pageId:10}))).status,403);
   assert.equal(calls.length,0);
   const selected=(await jsonRequest(base,'/wikipedia/ru/randomPageName')).body;
   assert.equal((await jsonRequest(base,path,postOptions({pageId:11,token:selected.token}))).status,403);
-  assert.equal((await jsonRequest(base,path,postOptions({pageId:selected.pageId,token:selected.token}))).status,202);
+  assert.equal((await jsonRequest(base,path,postOptions({token:selected.token}))).status,202);
   assert.deepEqual(calls.map(call=>call.name),['randomPage','enqueue']);
 });
 
@@ -355,8 +355,29 @@ test('successful immediate POST wakes the background worker without waiting; def
     const {base}=await serve(t,{}, {runImmediate:async(language,options)=>{runs.push({language,options});started();await waiting;return {checked:1};}});
     t.after(()=>unblock());
     const token=signToken(10,200,SECRET,60);
-    const deferred=await jsonRequest(base,'/wikipedia/ru/recheckPage',postOptions({pageId:10,token,deferred:true}));assert.equal(deferred.status,202);
+    const deferred=await jsonRequest(base,'/wikipedia/ru/recheckPage',postOptions({token,deferred:true}));assert.equal(deferred.status,202);
     const denied=await jsonRequest(base,'/wikipedia/ru/recheckPage',postOptions({pageId:11,token}));assert.equal(denied.status,403);assert.equal(runs.length,0);
-    const accepted=await jsonRequest(base,'/wikipedia/ru/recheckPage',postOptions({pageId:10,token}));assert.equal(accepted.status,202);await began;
+    const accepted=await jsonRequest(base,'/wikipedia/ru/recheckPage',postOptions({token}));assert.equal(accepted.status,202);await began;
     assert.equal(runs.length,1);assert.equal(runs[0].language,'ru');assert.equal(runs[0].options.immediateOnly,true);unblock();
+});
+
+
+test('token-only recheck authenticates claims before using page identity; legacy clients still work', async t=>{
+  const {base,calls}=await serve(t);
+  const path='/wikipedia/ru/recheckPage';
+  const token=signToken(10,200,SECRET,3600);
+  for (const bad of [token.replace(/^10\./,'11.'),token.replace('.200.','.201.'),
+      signToken(10,200,SECRET,3600,Date.now(),'en'),
+      signToken(10,200,SECRET,1,Date.now()-5000),
+      signToken(9999999999999999,200,SECRET,3600)]) {
+    assert.equal((await jsonRequest(base,path,postOptions({token:bad}))).status,403);
+  }
+  assert.equal(verifyTokenClaims(token,SECRET).pageId,10);
+  assert.equal((await jsonRequest(base,path,postOptions({token,pageId:11}))).status,403);
+  assert.equal(calls.length,0);
+  const queued=await jsonRequest(base,path,postOptions({token}));
+  assert.equal(queued.status,202);assert.equal(queued.body.pageId,10);
+  assert.equal((await jsonRequest(base,path,postOptions({token,pageId:10,observedRevisionId:201}))).status,202);
+  assert.equal((await jsonRequest(base,path,postOptions({token,deferred:true}))).status,202);
+  assert.deepEqual(calls,[{name:'enqueue',args:[10]},{name:'enqueue',args:[10]},{name:'enqueue',args:[10,true]}]);
 });

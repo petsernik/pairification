@@ -3,7 +3,7 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.2.5** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.2.6** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
 
 ```text
 GET https://pairification.toolforge.org/wikipedia/ru/randomPage
@@ -167,10 +167,10 @@ No upstream request or reservation is made. The indexed random key avoids full-t
 Public article rechecks require a ticket from random article selection (`randomPageName` or `randomPage`). There is no public title-based check or token issuance endpoint. The ticket is not user authentication; scheduled maintenance still runs independently. The homepage text checker remains local to the browser.
 
 ```json
-{"pageId":12345,"token":"signed_token","observedRevisionId":150000001}
+{"token":"signed_token"}
 ```
 
-Use `Content-Type: application/json`. The optional observed revision is a hint, not proof of correction. `202` means queued, not fixed. An accepted POST without `deferred: true` wakes the webservice background worker immediately; it drains due priority-0 jobs in bounded batches using the same global maintenance lease and daily budgets as scheduled maintenance. A busy lease is retried with a bounded delay (up to about ten minutes); if that fails, the durable queue is handled by hourly/manual maintenance. `deferred: true` retains the two-hour delay and does not wake the worker. No separate scheduler is needed for immediate notifications during local HTTP testing. The worker invalidates its local stats cache after finishing a batch. The token is bound to page and edition and valid for seven days. The server checks the current published text: clean pages become `resolved`, remaining errors stay `pending`, deleted pages, redirects and nonarticles become `unavailable`. Operational failures are not clean results.
+Use `Content-Type: application/json`. The server authenticates the token and obtains the page ID from its signed payload. No other field is required. Older clients may still send a matching `pageId` and an optional `observedRevisionId` (the revision hint is ignored). A mismatched page ID is rejected. `202` means queued, not fixed. An accepted POST without `deferred: true` wakes the webservice background worker immediately; it drains due priority-0 jobs in bounded batches using the same global maintenance lease and daily budgets as scheduled maintenance. A busy lease is retried with a bounded delay (up to about ten minutes); if that fails, the durable queue is handled by hourly/manual maintenance. `deferred: true` retains the two-hour delay and does not wake the worker. No separate scheduler is needed for immediate notifications during local HTTP testing. The worker invalidates its local stats cache after finishing a batch. The token is bound to page and edition and valid for seven days. The server checks the current published text: clean pages become `resolved`, remaining errors stay `pending`, deleted pages, redirects and nonarticles become `unavailable`. Operational failures are not clean results.
 
 | Endpoint | Response |
 |---|---|
