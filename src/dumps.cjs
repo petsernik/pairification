@@ -35,21 +35,29 @@ function inside(parent, candidate) {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
-async function checkedFile(directory, name, details) {
-  if (typeof name !== 'string' || path.basename(name) !== name || !name.endsWith('.bz2')) {
+function assertDumpName(name) {
+  // Reject both separators, independent of the OS which wrote the manifest.
+  if (typeof name !== 'string' || !/^[a-zA-Z0-9_.-]+\.bz2$/.test(name) || path.basename(name) !== name) {
     throw new DumpError('INVALID_MANIFEST', 'Unsafe dump filename');
   }
+}
+
+async function resolveDumpFile(directory, name) {
+  assertDumpName(name);
   const filePath = await fsp.realpath(path.join(directory, name));
   if (!inside(directory, filePath)) throw new DumpError('UNSAFE_PATH', `Dump file escapes its dated directory: ${name}`);
+  return filePath;
+}
+
+async function checkedFile(directory, name, details) {
+  const filePath = await resolveDumpFile(directory, name);
   const stat = await fsp.stat(filePath);
   const size = positiveInteger(details && details.size, `${name} size`);
   if (!stat.isFile() || stat.size !== size) throw new DumpError('SIZE_MISMATCH', `Manifest size does not match ${name}`);
   return { name, path: filePath, size, mtimeMs: stat.mtimeMs, sha1: details.sha1 || null, md5: details.md5 || null };
 }
 
-async function inspectDate(root, date) {
-  const directory = await fsp.realpath(path.join(root, date));
-  if (!inside(root, directory)) throw new DumpError('UNSAFE_PATH', 'Dated dump directory escapes the dump root');
+async function readDumpStatus(directory) {
   const manifestPath = path.join(directory, 'dumpstatus.json');
   let stat;
   try { stat = await fsp.stat(manifestPath); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
@@ -60,6 +68,14 @@ async function inspectDate(root, date) {
   try { status = JSON.parse(await fsp.readFile(manifestRealPath, 'utf8')); } catch (error) {
     throw new DumpError('INVALID_MANIFEST', `Cannot read dumpstatus.json: ${error.message}`);
   }
+  return status;
+}
+
+async function inspectDate(root, date) {
+  const directory = await fsp.realpath(path.join(root, date));
+  if (!inside(root, directory)) throw new DumpError('UNSAFE_PATH', 'Dated dump directory escapes the dump root');
+  const status = await readDumpStatus(directory);
+  if (!status) return null;
   const wiki = path.basename(root);
   if (!/^[a-z0-9_]+$/.test(wiki)) throw new DumpError('INVALID_MANIFEST', 'Dump root basename must be a Wikimedia database name (e.g. ruwiki)');
   const stem = `${wiki}-${date}-pages-articles-multistream`;
@@ -98,12 +114,16 @@ async function inspectDate(root, date) {
       dataSha1: data.sha1, indexSha1: index.sha1, dataMd5: data.md5, indexMd5: index.md5
     });
   }
+  return { wiki, date, directory, files, identity: dumpIdentity({wiki,date,files}) };
+}
+
+function dumpIdentity({wiki,date,files}) {
   const identityInput = { wiki, date, files: files.map((file) => ({
     dataName: file.dataName, indexName: file.indexName, dataSize: file.dataSize,
     indexSize: file.indexSize, dataSha1: file.dataSha1, indexSha1: file.indexSha1,
     dataMd5: file.dataMd5, indexMd5: file.indexMd5
   })) };
-  return { wiki, date, directory, files, identity: crypto.createHash('sha256').update(JSON.stringify(identityInput)).digest('hex') };
+  return crypto.createHash('sha256').update(JSON.stringify(identityInput)).digest('hex');
 }
 
 async function discoverDump(root, { date, afterDate } = {}) {
@@ -223,6 +243,85 @@ async function pinnedDumpAvailable(dump, cursor) {
     }
   }
   return true;
+}
+
+// Persist only dump-root-relative paths. Runtime absolute paths are never
+// authoritative: old databases and different OSes may contain stale paths.
+const MANIFEST_PATH_FORMAT = 'relative-to-dumps-root-v1';
+function manifestForStorage(dump) {
+  return { ...dump, pathFormat: MANIFEST_PATH_FORMAT, directory: dump.date,
+    files: dump.files.map(file => ({ ...file,
+      dataPath: `${dump.date}/${file.dataName}`, indexPath: `${dump.date}/${file.indexName}` })) };
+}
+
+function matchesPinnedFiles(status, dump) {
+  // Do not switch aggregate/split representation just because a recombine
+  // finished later. Check the exact pinned names in one completed job.
+  return ['articlesmultistreamdump','articlesmultistreamdumprecombine'].some(name => {
+    const job = status.jobs?.[name];
+    return job?.status === 'done' && dump.files.every(file => ['data','index'].every(kind => {
+      const details = job.files?.[file[`${kind}Name`]];
+      return details && Number(details.size) === file[`${kind}Size`] &&
+        (details.sha1 || null) === file[`${kind}Sha1`] && (details.md5 || null) === file[`${kind}Md5`];
+    }));
+  });
+}
+
+// Rebind the pinned release to the configured root before considering rollover.
+// Missing required files permit rollover; changed files/unsafe paths do not.
+// An earlier completed part may have been removed, so only stat remaining parts.
+async function resolvePinnedDump(root, stored, cursor) {
+  if (!stored || !/^\d{8}$/.test(stored.date) || typeof stored.date !== 'string' ||
+      typeof stored.wiki !== 'string' || !/^[a-z0-9_]+$/.test(stored.wiki) ||
+      !Array.isArray(stored.files) || !stored.files.length ||
+      (stored.pathFormat !== undefined && stored.pathFormat !== MANIFEST_PATH_FORMAT)) {
+    throw new DumpError('INVALID_MANIFEST', 'Invalid stored dump manifest');
+  }
+  for (const file of stored.files) for (const kind of ['data','index']) {
+    assertDumpName(file[`${kind}Name`]);
+    if (!file[`${kind}Name`].startsWith(`${stored.wiki}-${stored.date}-pages-articles-multistream`)) {
+      throw new DumpError('INVALID_MANIFEST', 'Stored dump filename does not belong to the pinned release');
+    }
+    positiveInteger(file[`${kind}Size`], 'stored file size');
+    if (!Number.isFinite(file[`${kind}MtimeMs`])) throw new DumpError('INVALID_MANIFEST', 'Invalid stored file timestamp');
+  }
+  if (dumpIdentity(stored) !== stored.identity) throw new DumpError('INVALID_MANIFEST', 'Stored dump identity does not match its metadata');
+  if (!cursor || !Number.isSafeInteger(cursor.fileIndex) || cursor.fileIndex < 0 || cursor.fileIndex > stored.files.length ||
+      !Number.isSafeInteger(cursor.offset) || cursor.offset < 0 ||
+      (cursor.fileIndex === stored.files.length && cursor.offset !== 0)) {
+    throw new DumpError('INVALID_CURSOR', 'Invalid dump cursor');
+  }
+  const realRoot = await fsp.realpath(root);
+  if (path.basename(realRoot) !== stored.wiki) throw new DumpError('INVALID_MANIFEST', `Expected ${stored.wiki} dump root, got ${path.basename(realRoot)}`);
+  let directory;
+  try { directory = await fsp.realpath(path.join(realRoot, stored.date)); }
+  catch (error) { if (['ENOENT','ENOTDIR'].includes(error.code)) return null; throw error; }
+  if (!inside(realRoot, directory)) throw new DumpError('UNSAFE_PATH', 'Dated dump directory escapes the dump root');
+  const {pathFormat, ...metadata} = stored;
+  const dump = { ...metadata, directory, files: stored.files.map(file => ({ ...file,
+    dataPath: path.join(directory, file.dataName), indexPath: path.join(directory, file.indexName) })) };
+  let missing = false;
+  for (const file of dump.files.slice(cursor.fileIndex)) {
+    for (const kind of ['data','index']) {
+      try {
+        file[`${kind}Path`] = await resolveDumpFile(directory, file[`${kind}Name`]);
+        const stat = await fsp.stat(file[`${kind}Path`]);
+        if (!stat.isFile() || stat.size !== file[`${kind}Size`] || stat.mtimeMs !== file[`${kind}MtimeMs`]) {
+          throw new DumpError('DUMP_CHANGED', `Pinned dump ${kind} file changed: ${file[`${kind}Name`]} (size or timestamp differs; restore the original file)`);
+        }
+      } catch (error) {
+        if (['ENOENT','ENOTDIR'].includes(error.code)) { missing = true; continue; }
+        throw error;
+      }
+    }
+  }
+  if (missing) return null;
+  // The stored manifest is sufficient if dumpstatus.json has been removed.
+  // If it is still present, additionally verify its declared file identities.
+  // No expensive full-dump hash or decompression is performed here.
+  const status = await readDumpStatus(directory);
+  if (status && !matchesPinnedFiles(status,dump)) throw new DumpError('DUMP_CHANGED', 'Dated dump manifest no longer matches the pinned files');
+  return dump;
 }
 
 function parsePages(xml, maxTextBytes) {
@@ -401,4 +500,4 @@ async function* readDump(dump, {
   }
 }
 
-module.exports = { discoverDump, readDump, pinnedDumpAvailable, DumpError };
+module.exports = { discoverDump, readDump, pinnedDumpAvailable, resolvePinnedDump, manifestForStorage, DumpError };

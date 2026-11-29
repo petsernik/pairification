@@ -3,7 +3,7 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.2.4** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.2.5** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
 
 ```text
 GET https://pairification.toolforge.org/wikipedia/ru/randomPage
@@ -193,6 +193,8 @@ Set `PAIRIFIER_LANGUAGES=ru,en` and, if needed, `PAIRIFIER_DUMPS_ROOT_EN` / `PAI
 `/wikipedia/ru/stats` and `status ru` expose `scanMetrics` (null before a checkpoint). `cpuSeconds` includes scanner and child analyzer; `peakMemoryBytes` estimates RSS, not the whole container's exact peak; crashed child CPU may be missing. `scanDurationSeconds` measures session time, `averagePagesPerSecond` and `averageReadBytesPerSecond` are averages over it, `totalReadBytes` counts compressed XML excluding the index. `lastSession` describes the latest session. No extra DB or MediaWiki queries are required. For container monitoring see [Grafana](https://grafana.wmcloud.org/d/TJuKfnt4z/tool-dashboard).
 
 ## Resume across dump releases
+
+Dump roots (`PAIRIFIER_DUMPS_ROOT`, `PAIRIFIER_DUMPS_ROOT_EN`) can be absolute or relative to the project directory, regardless of the shell working directory. For example, use `PAIRIFIER_DUMPS_ROOT=./tmp/real/ruwiki`. Since 0.2.5, the stored manifest uses paths relative to that root. On every scan, the pinned date and filenames are resolved from the current root; older absolute-path manifests are automatically converted under the scan lease, without changing the checkpoint, analyzer revision, results or daily allowance. This also works when a more recent dump is present. A successful legacy conversion logs `dump_paths_rebased`. Keep the original files, sizes and modification timestamps when moving/copying a dump; if `dumpstatus.json` is present, its declared checksums and sizes must match the pinned metadata. File hashes are not recomputed over the entire dump on resume. Changed files fail closed (`DUMP_CHANGED`), rather than reusing an unsafe byte offset. Only missing required files allow rollover; already processed split parts may be absent.
 
 A pass may exceed 30 days. `cursor_json` stores the compressed offset and `lastPageId` (maximum ID of all pages in the committed group, including skipped pages); `pageIdOrdered` records observed ordering and index/XML agreement. If a pinned file disappears, the scanner selects a newer completed release of the same wiki and atomically updates the same pass manifest/cursor, preserving its ID, start, analyzer revision and totals. It skips only complete groups below the former ID, rechecks the boundary group (or the next group if the page is gone), and checks the last group if the new dump ends earlier. Old byte offsets are never applied to new files. `dump_rollover` and `firstDumpDate`, `rollovers`, `lastRollover` expose progress. Unreliable ordering triggers a safe restart of the same logical pass, preserving indexed results. If no newer dump exists, wait; changed or corrupt pinned files remain explicit errors. Leave date overrides unset for automatic rollover.
 

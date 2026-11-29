@@ -6,6 +6,7 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const schemaFor = require('./schema.cjs');
 const { tablesFor } = require('./wikis.cjs');
 const { shouldAccept } = require('./domain.cjs');
+const { manifestForStorage } = require('./dumps.cjs');
 
 function json(value) { return JSON.stringify(value); }
 function utcDay() { return new Date().toISOString().slice(0, 10); }
@@ -270,8 +271,18 @@ class Repository {
         return this.transaction(async c => {
             await this.assertLease(c, lease);
             const result = await c.query(`INSERT INTO ${this.tables.scans}(dump_date,identity,manifest,engine_revision_id,cursor_json,status,stats_json)
-                VALUES (?,?,?,?,?,'running',?)`, [dump.date,dump.identity,json(dump),engineRevisionId,json({fileIndex:0,offset:0,lastPageId:0,pageIdOrdered:true}),json({pages:0,issues:0,skipped:0,failed:0,compressedBytes:0,firstDumpDate:dump.date,rollovers:0})]);
+                VALUES (?,?,?,?,?,'running',?)`, [dump.date,dump.identity,json(manifestForStorage(dump)),engineRevisionId,json({fileIndex:0,offset:0,lastPageId:0,pageIdOrdered:true}),json({pages:0,issues:0,skipped:0,failed:0,compressedBytes:0,firstDumpDate:dump.date,rollovers:0})]);
             return (await c.query(`SELECT * FROM ${this.tables.scans} WHERE scan_id=?`, [result.insertId]))[0];
+        });
+    }
+
+    async rebaseScanManifest(scanId, dump, lease) {
+        return this.transaction(async c => {
+            await this.assertLease(c, lease);
+            const result = await c.query(`UPDATE ${this.tables.scans} SET manifest=?
+                WHERE scan_id=? AND status='running' AND identity=? AND dump_date=?`,
+                [json(manifestForStorage(dump)), scanId, dump.identity, dump.date]);
+            if (result.affectedRows !== 1) throw new Error('Scan no longer active or pinned dump changed');
         });
     }
 
@@ -281,7 +292,7 @@ class Repository {
             const {dump,cursor,stats,previousIdentity}=rollover;
             const result=await c.query(`UPDATE ${this.tables.scans} SET dump_date=?,identity=?,manifest=?,cursor_json=?,stats_json=?
                 WHERE scan_id=? AND status='running' AND identity=? AND dump_date<?`,
-                [dump.date,dump.identity,json(dump),json(cursor),json(stats),scanId,previousIdentity,dump.date]);
+                [dump.date,dump.identity,json(manifestForStorage(dump)),json(cursor),json(stats),scanId,previousIdentity,dump.date]);
             if(result.affectedRows!==1) throw new Error('Scan no longer active or replacement is not newer');
             return (await c.query(`SELECT * FROM ${this.tables.scans} WHERE scan_id=?`,[scanId]))[0];
         });

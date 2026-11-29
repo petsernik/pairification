@@ -2,6 +2,8 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
+const path=require('node:path');
+const {manifestForStorage}=require('../src/dumps.cjs');
 const {loadConfig}=require('../src/config.cjs');
 const {tablesFor,pairifierUrl}=require('../src/wikis.cjs');
 const schemaFor=require('../src/schema.cjs');
@@ -10,12 +12,12 @@ const {Repository}=require('../src/db.cjs');
 test('registry is explicit and defaults to ru; en requires opt-in and uses separate dump and article API',()=>{
     const ru=loadConfig({PAIRIFIER_DUMPS_ROOT:'./tmp/ruwiki'});
     assert.deepEqual(ru.languages,['ru']);
-    assert.equal(ru.dumpsRoot,'./tmp/ruwiki');
+    assert.equal(ru.dumpsRoot,path.resolve(__dirname,'../tmp/ruwiki'));
     assert.throws(()=>loadConfig({},'en'),/not enabled/);
     const en=loadConfig({PAIRIFIER_LANGUAGES:'ru,en',PAIRIFIER_DUMPS_ROOT:'./tmp/ruwiki',PAIRIFIER_DUMPS_ROOT_EN:'./tmp/enwiki'},'en');
     assert.equal(en.wikiApi,'https://en.wikipedia.org/w/api.php');
     assert.equal(en.wikiDatabase,'enwiki');
-    assert.equal(en.dumpsRoot,'./tmp/enwiki');
+    assert.equal(en.dumpsRoot,path.resolve(__dirname,'../tmp/enwiki'));
     assert.equal(en.scriptApi,ru.scriptApi);
     assert.throws(()=>loadConfig({PAIRIFIER_LANGUAGES:'ru,../bad'}));
     assert.throws(()=>tablesFor('constructor'));
@@ -66,5 +68,21 @@ test('rollover switches manifest and cursor together under a lease without chang
     assert.deepEqual(await repo.switchScanDump(3,{dump,cursor,stats,previousIdentity:'old'},'lease'),{scan_id:3});
     assert.match(sql[0][0],/UPDATE pf_ru_scans SET dump_date=\?,identity=\?,manifest=\?,cursor_json=\?,stats_json=\?/);
     assert.match(sql[0][0],/status='running' AND identity=\? AND dump_date<\?/);
-    assert.deepEqual(sql[0][1],['20261201','new',JSON.stringify(dump),JSON.stringify(cursor),JSON.stringify(stats),3,'old','20261201']);
+    assert.deepEqual(sql[0][1],['20261201','new',JSON.stringify(manifestForStorage(dump)),JSON.stringify(cursor),JSON.stringify(stats),3,'old','20261201']);
+});
+
+
+test('manifest migration writes only the manifest and fences the original pass under its scan lease', async()=>{
+    const repo=new Repository({language:'en'});
+    const queries=[];
+    const c={query:async(sql,params)=>{queries.push([sql,params]);return {affectedRows:1};}};
+    repo.transaction=fn=>fn(c);
+    repo.assertLease=async(conn,lease)=>{assert.equal(conn,c);assert.equal(lease,'scan-lease');};
+    const dump={date:'20261201',identity:'old',files:[{dataName:'data.bz2',indexName:'index.bz2',dataPath:'/old/data.bz2',indexPath:'/old/index.bz2'}]};
+    await repo.rebaseScanManifest(3,dump,'scan-lease');
+    assert.equal(queries.length,1);
+    assert.match(queries[0][0],/UPDATE pf_en_scans SET manifest=\?\s+WHERE scan_id=\? AND status='running' AND identity=\? AND dump_date=\?/);
+    assert.deepEqual(queries[0][1],[JSON.stringify(manifestForStorage(dump)),3,'old','20261201']);
+    c.query=async()=>({affectedRows:0});
+    await assert.rejects(repo.rebaseScanManifest(3,dump,'scan-lease'),/Scan no longer active/);
 });

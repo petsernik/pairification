@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { syncEngine, scan, maintain, timestampMs } = require('../src/jobs.cjs');
-const { discoverDump } = require('../src/dumps.cjs');
+const { discoverDump, manifestForStorage } = require('../src/dumps.cjs');
 const { loadConfig } = require('../src/config.cjs');
 const fixture = require('./fixtures/dump-members.json');
 
@@ -65,18 +65,24 @@ class MemoryRepository {
         this.started += 1;
         this.scanRow = {
             scan_id: 1, dump_date: dump.date, identity: dump.identity, engine_revision_id: revision,
-            manifest: JSON.stringify(dump),
+            manifest: JSON.stringify(manifestForStorage(dump)),
             created_at: new Date().toISOString(), status: 'running',
             cursor_json: JSON.stringify({ fileIndex: 0, offset: 0, lastPageId: 0, pageIdOrdered: true }),
             stats_json: JSON.stringify({ pages: 0, issues: 0, skipped: 0, failed: 0, compressedBytes: 0 })
         };
         return clone(this.scanRow);
     }
+    async rebaseScanManifest(scanId,dump) {
+        assert.equal(this.scanRow.scan_id,scanId);
+        assert.equal(this.scanRow.identity,dump.identity);
+        assert.equal(this.scanRow.dump_date,dump.date);
+        this.scanRow.manifest=JSON.stringify(manifestForStorage(dump));
+    }
     async switchScanDump(scanId, rollover) {
         assert.equal(this.scanRow.scan_id,scanId);
         assert.equal(this.scanRow.identity,rollover.previousIdentity);
         const {dump,cursor,stats}=rollover;
-        Object.assign(this.scanRow,{dump_date:dump.date,identity:dump.identity,manifest:JSON.stringify(dump),cursor_json:JSON.stringify(cursor),stats_json:JSON.stringify(stats)});
+        Object.assign(this.scanRow,{dump_date:dump.date,identity:dump.identity,manifest:JSON.stringify(manifestForStorage(dump)),cursor_json:JSON.stringify(cursor),stats_json:JSON.stringify(stats)});
         return clone(this.scanRow);
     }
     async commitScan(scanId, results, cursor, stats, done) {
@@ -406,4 +412,48 @@ test('immediate maintenance uses the accepted engine without syncing, shares bud
 test('an immediate wake with no ready row never contacts MediaWiki or refreshes the engine',async t=>{
     const repository=maintenanceRepository();repository.rows=[];repository.states.delete('engine_sync');t.mock.method(globalThis,'fetch',async()=>{throw new Error('unexpected fetch');});
     const result=await maintain(config(),repository,{immediateOnly:true});assert.equal(result.checked,0);assert.equal(result.more,false);assert.deepEqual(repository.budgets,[]);assert.deepEqual(repository.engineReads,[]);
+});
+
+
+test('legacy absolute paths migrate at the same offset even when the daily budget is spent', async t => {
+    const {root,dump}=await tinyDump(t);
+    const repo=new MemoryRepository();
+    await repo.startScan(dump,100);
+    repo.scanRow.manifest=JSON.stringify(dump);
+    repo.scanRow.cursor_json=JSON.stringify({fileIndex:0,offset:fixture.groupLengths[0],lastPageId:3,pageIdOrdered:true});
+    const before=clone(repo.scanRow);
+    const newParent=path.join(path.dirname(root),'renamed-project');
+    await fs.mkdir(newParent);
+    const newRoot=path.join(newParent,'ruwiki');
+    await fs.rename(root,newRoot);
+    // A newer release is available but must not replace a moved old release.
+    await tinyDump(t,'20261201',{root:newRoot});
+    repo.deniedBudgets.add('dump_sessions');
+    assert.equal((await scan(config({dumpsRoot:newRoot}),repo)).skipped,true);
+    assert.deepEqual({...repo.scanRow,manifest:before.manifest},before);
+    assert.deepEqual(JSON.parse(repo.scanRow.manifest),manifestForStorage(dump));
+    assert.equal(repo.commits.length,0);
+    assert.deepEqual(repo.budgets,[{name:'dump_sessions',amount:1,limit:1}]);
+});
+
+test('a portable manifest resumes after moving the project without replaying old groups or changing release', async t => {
+    const {root,dump}=await tinyDump(t);
+    const repo=new MemoryRepository();
+    await scan(config({dumpsRoot:root,scanBytes:fixture.groupLengths[0]}),repo);
+    const before=clone(repo.scanRow);
+    assert.equal(JSON.parse(before.cursor_json).offset,fixture.groupLengths[0]);
+    const newParent=path.join(path.dirname(root),'renamed-project');
+    await fs.mkdir(newParent);
+    const newRoot=path.join(newParent,'ruwiki');
+    await fs.rename(root,newRoot);
+    await tinyDump(t,'20261201',{root:newRoot});
+    const prior=repo.commits.length;
+    await scan(config({dumpsRoot:newRoot}),repo);
+    assert.equal(repo.scanRow.status,'completed');
+    assert.equal(repo.scanRow.created_at,before.created_at);
+    assert.equal(repo.scanRow.dump_date,dump.date);
+    assert.equal(repo.scanRow.engine_revision_id,before.engine_revision_id);
+    assert.equal(repo.scanRow.identity,before.identity);
+    assert.deepEqual(repo.commits.slice(prior).flatMap(c=>c.results.map(p=>p.pageId)),[4,5,9,10]);
+    assert.equal(JSON.parse(repo.scanRow.stats_json).rollovers || 0,0);
 });

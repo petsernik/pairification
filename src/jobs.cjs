@@ -5,7 +5,7 @@ const { performance } = require('node:perf_hooks');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { createAnalyzer } = require('./analyzer.cjs');
 const { WikiClient } = require('./wiki.cjs');
-const { discoverDump, readDump, pinnedDumpAvailable } = require('./dumps.cjs');
+const { discoverDump, readDump, resolvePinnedDump, manifestForStorage } = require('./dumps.cjs');
 const { asResult } = require('./domain.cjs');
 const {rolloverCursor,checkpointAfterGroup}=require('./scan-cursor.cjs');
 const {createScanMetrics}=require('./scan-metrics.cjs');
@@ -117,7 +117,17 @@ async function scan(config, repository, {signal}={}) {
             if(dump.identity!==scanRow.identity || dump.date!==scanRow.dump_date || (config.wikiDatabase && dump.wiki!==config.wikiDatabase)) throw new Error('Stored dump manifest is inconsistent');
             engine=await repository.engine(Number(scanRow.engine_revision_id));
             const cursor=JSON.parse(scanRow.cursor_json);
-            if (!await pinnedDumpAvailable(dump,cursor)) {
+            const stored=dump;
+            const rebound=await resolvePinnedDump(config.dumpsRoot,stored,cursor);
+            if (rebound) {
+                dump=rebound;
+                // Lazy migration of 0.2.4 and earlier rows; keep the original
+                // cursor, stats, engine and pass ID. No scanning budget needed.
+                if (JSON.stringify(manifestForStorage(dump))!==JSON.stringify(stored)) {
+                    await repository.rebaseScanManifest(scanRow.scan_id,dump,lease);
+                    log('dump_paths_rebased',{scanId:scanRow.scan_id,dumpDate:dump.date,directory:dump.directory});
+                }
+            } else {
                 const replacement=await discoverDump(config.dumpsRoot,{date:config.dumpDate,afterDate:dump.date});
                 if(replacement.wiki!==dump.wiki || replacement.date<=dump.date) throw new Error('Replacement dump is not a newer release of the same wiki');
                 const nextCursor=rolloverCursor(cursor);

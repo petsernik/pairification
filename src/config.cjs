@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict';
 
+const path = require('node:path');
 const { wikipedia, enabledLanguages } = require('./wikis.cjs');
 
 function integer(env, name, fallback, min, max) {
@@ -40,7 +41,8 @@ function loadConfig(env = process.env, language = 'ru') {
         scriptApi: 'https://meta.wikimedia.org/w/api.php',
         scriptTitle: 'User:Petsernik/pairifier.js',
         contactUrl: 'https://meta.wikimedia.org/wiki/User:Petsernik',
-        dumpsRoot: env[`PAIRIFIER_DUMPS_ROOT${suffix}`] || `/public/dumps/public/${wiki.database}`,
+        // Relative roots follow the installation, not the invoking shell.
+        dumpsRoot: path.resolve(__dirname, '..', env[`PAIRIFIER_DUMPS_ROOT${suffix}`] || `/public/dumps/public/${wiki.database}`),
         dumpDate: env[`PAIRIFIER_DUMP_DATE${suffix}`] || undefined,
         scanSeconds: integer(env, 'PAIRIFIER_SCAN_SECONDS', 43200, 1, 43200),
         scanBytes: integer(env, 'PAIRIFIER_SCAN_BYTES', 2147483648, 1, 2147483648),

@@ -31,6 +31,8 @@ PF_TEST_MARIADB_ALLOW_DDL=yes \
 node --test test/db.integration.test.cjs
 ```
 
+`test/dump-paths.test.cjs` tests portable manifests, project relocation, legacy absolute paths (including Windows paths), and refusal of changed or unsafe files without needing MariaDB or compression dependencies. `test/jobs.test.cjs` also verifies resuming a real small multistream fixture at its saved offset after moving the root.
+
 The suite covers DDL, batch UPSERT, prevention of stale dump overwrites, analyzer changes with unchanged text, tombstones, queue generations, lease ownership and expiration, atomic checkpoints/results, concurrent budgets and queue bounds. Normally test databases are deleted at completion. If interrupted, remaining `pf_test__integration_` names belong to the disposable environment. Stop the temporary server and remove its datadir after testing; do not delete working databases.
 
 ## SQL verification without a listening server
