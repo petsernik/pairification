@@ -12,3 +12,6 @@
 .editor textarea{position:absolute;inset:0}
 @media(min-width:851px) and (min-height:630px){body{height:100dvh}.layout{flex:1 0 auto;min-height:0}.panel{min-height:0}.editor{flex:1 0 150px}}
 .launcher{width:min(760px,calc(100% - 32px));margin:32px auto;flex:none}.launcher p{margin:12px 0}.launcher h1{font-size:clamp(24px,3vw,34px)}.launcher #article{font-size:18px;font-weight:700;overflow-wrap:anywhere}
+/* Shared identity link on every formatted page. */
+.brand-link{display:flex;align-items:center;gap:10px;min-width:0;color:var(--text);text-decoration:none}.brand-link:hover .brand{color:var(--accent)}.brand-link .brand{overflow-wrap:anywhere}.secondary-page{height:auto;min-height:100dvh}.secondary-page header{flex:none}
+@media(max-width:520px){.brand-link{gap:7px}}

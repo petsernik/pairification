@@ -7,6 +7,7 @@ const schemaFor = require('./schema.cjs');
 const { tablesFor } = require('./wikis.cjs');
 const { shouldAccept } = require('./domain.cjs');
 const { manifestForStorage } = require('./dumps.cjs');
+const { dumpProgress } = require('./stats-progress.cjs');
 
 function json(value) { return JSON.stringify(value); }
 function utcDay() { return new Date().toISOString().slice(0, 10); }
@@ -316,13 +317,26 @@ class Repository {
     }
 
     async status() {
-        return this.connection(async c => {
+        // A consistent read snapshot: queue is a subset of pending candidates,
+        // not a fourth mutually exclusive page state. Join only the bounded
+        // queue, rather than joining every candidate on each dashboard refresh.
+        return this.transaction(async c => {
             const counts = await c.query(`SELECT status,COUNT(*) AS pages FROM ${this.tables.pages} GROUP BY status`);
-            const queue = await c.query(`SELECT COUNT(*) AS pages FROM ${this.tables.queue}`);
-            const scans = await c.query(`SELECT scan_id,dump_date,engine_revision_id,cursor_json,status,stats_json,created_at,finished_at FROM ${this.tables.scans} ORDER BY scan_id DESC LIMIT 1`);
+            const [queue] = await c.query(`SELECT COUNT(*) AS pages,
+                COALESCE(SUM(q.due_at<=UTC_TIMESTAMP()),0) AS ready,
+                COALESCE(SUM(p.status='pending'),0) AS pending,
+                COALESCE(SUM(p.status='pending' AND q.due_at<=UTC_TIMESTAMP()),0) AS pendingReady
+                FROM ${this.tables.queue} q LEFT JOIN ${this.tables.pages} p USING(page_id)`);
+            const scans = await c.query(`SELECT scan_id,dump_date,engine_revision_id,cursor_json,status,stats_json,created_at,finished_at,manifest FROM ${this.tables.scans} ORDER BY scan_id DESC LIMIT 1`);
             const states = await c.query(`SELECT state_key,value FROM ${this.tables.state} WHERE state_key IN ('active_engine','engine_sync','last_maintenance')`);
-            return { pages: Object.fromEntries(counts.map(r => [r.status,r.pages])), queue: queue[0].pages,
-                latestScan: scans[0] || null, scanMetrics: scans.length ? (JSON.parse(scans[0].stats_json).metrics || null) : null, state: Object.fromEntries(states.map(r => [r.state_key,JSON.parse(r.value)])) };
+            const scan = scans[0] || null;
+            const progress = dumpProgress(scan);
+            // Never expose stored filesystem paths or the dump manifest itself.
+            const latestScan = scan ? Object.fromEntries(Object.entries(scan).filter(([key])=>key!=='manifest')) : null;
+            return { pages: Object.fromEntries(counts.map(r => [r.status,r.pages])), queue: Number(queue.pages),
+                queueDetails: {ready:Number(queue.ready),pending:Number(queue.pending),pendingReady:Number(queue.pendingReady)},
+                latestScan, dumpProgress:progress, scanMetrics: scan ? (JSON.parse(scan.stats_json).metrics || null) : null,
+                state: Object.fromEntries(states.map(r => [r.state_key,JSON.parse(r.value)])), generatedAt:new Date().toISOString() };
         });
     }
 }

@@ -5,10 +5,11 @@ const http=require('node:http');
 const {randomBytes,createHash}=require('node:crypto');
 const fs=require('node:fs');
 const nodePath=require('node:path');
-const assets=new Map(['checker.css','checker.js','checker-worker.js','i18n.js','paragraphs.js'].map(name=>[`/assets/${name}`,{body:fs.readFileSync(nodePath.join(__dirname,'..','public',name)),type:name.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}]));
+const assets=new Map(['checker.css','checker.js','checker-worker.js','i18n.js','paragraphs.js','stats.css','stats.js','page-ui.js'].map(name=>[`/assets/${name}`,{body:fs.readFileSync(nodePath.join(__dirname,'..','public',name)),type:name.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'}]));
 const {wikipedia,pairifierUrl}=require('./wikis.cjs');
 const {version,license,homepage:sourceUrl}=require('../package.json');
 const {messages,normalize}=require('../public/i18n.js');
+const {render:renderStats,words:statsWords}=require('../public/stats.js');
 const licenseUrl='https://www.gnu.org/licenses/agpl-3.0.html';
 const {loadConfig}=require('./config.cjs');
 const {Repository}=require('./db.cjs');
@@ -43,12 +44,12 @@ function sourceNotice(ui) {
 }
 function languageHeader(ui) {
     const t=messages[ui];
-    return `<header><div class="header-inner"><div class="brand-mark" aria-hidden="true">«»</div><div class="brand">Wikipedia Pairification</div><span class="version">v${escapeHtml(version)}</span><nav class="language-switch" aria-label="${t.language}"><button type="button" data-language="en" aria-pressed="${ui==='en'}">EN</button><button type="button" data-language="ru" aria-pressed="${ui==='ru'}">RU</button></nav></div></header>`;
+    return `<header><div class="header-inner"><a class="brand-link" data-launch="/" href="/?ui=${ui}"><span class="brand-mark" aria-hidden="true">«»</span><span class="brand">Wikipedia Pairification</span></a><span class="version">v${escapeHtml(version)}</span><nav class="language-switch" aria-label="${t.language}"><button type="button" data-language="en" aria-pressed="${ui==='en'}">EN</button><button type="button" data-language="ru" aria-pressed="${ui==='ru'}">RU</button></nav></div></header>`;
 }
 function homeDocument(res,info,maxTextBytes,ui) {
     const t=messages[ui];
     const tr=key=>`<span data-i18n="${key}">${escapeHtml(t[key])}</span>`;
-    const sections=Object.entries(info.languages).map(([language,links])=>`<div class="wiki-group"><div class="wiki-label">${escapeHtml(links.wiki)}</div><a class="wiki-link" href="${escapeHtml(links.randomPage)}?ui=${ui}" data-launch="${escapeHtml(links.randomPage)}">${tr('random')}</a><div class="wiki-sub"><a href="${escapeHtml(links.randomPageName)}">JSON</a><a href="${escapeHtml(links.stats)}">${tr('stats')}</a><a href="${escapeHtml(links.readyz)}">${tr('ready')}</a></div></div>`).join('');
+    const sections=Object.entries(info.languages).map(([language,links])=>`<div class="wiki-group"><div class="wiki-label">${escapeHtml(links.wiki)}</div><a class="wiki-link" href="${escapeHtml(links.randomPage)}?ui=${ui}" data-launch="${escapeHtml(links.randomPage)}">${tr('random')}</a><div class="wiki-sub"><a href="${escapeHtml(links.stats)}?ui=${ui}" data-launch="${escapeHtml(links.stats)}">${tr('stats')}</a></div></div>`).join('');
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Vary':'Accept','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
     res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t.title}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js" defer></script><script src="/assets/paragraphs.js" defer></script><script src="/assets/checker.js" defer></script></head><body>
 ${languageHeader(ui)}
@@ -71,10 +72,10 @@ function randomPageDocument(res,page,language,token,ui) {
     });
     res.end(`<!doctype html>
 <html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t.randomTitle}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js"></script></head>
-<body>${languageHeader(ui)}<main class="launcher panel"><h1 data-i18n="randomHeading">${t.randomHeading}</h1>
+<body class="secondary-page">${languageHeader(ui)}<main class="launcher panel"><h1 data-i18n="randomHeading">${t.randomHeading}</h1>
 <p><a id="article" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}" data-token="${escapeHtml(token)}" data-recheck="${escapeHtml(recheck)}">${escapeHtml(page.title)}</a></p>
 <p id="message">${t.randomFallback}</p>
-<p><a data-launch="/wikipedia/${language}/randomPage" data-i18n="randomAgain" href="/wikipedia/${language}/randomPage?ui=${ui}">${t.randomAgain}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${t.home}</a></p>${sourceNotice(ui)}</main>
+<p><a data-launch="/wikipedia/${language}/randomPage" data-i18n="randomAgain" href="/wikipedia/${language}/randomPage?ui=${ui}">${t.randomAgain}</a></p><p><a data-launch="/wikipedia/${language}/stats" data-i18n="stats" href="/wikipedia/${language}/stats?ui=${ui}">${t.stats}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${t.home}</a></p>${sourceNotice(ui)}</main>
 <script nonce="${nonce}">
 (() => {
     const link=document.getElementById('article');
@@ -125,14 +126,45 @@ function randomPageDocument(res,page,language,token,ui) {
 </script></body></html>`);
 }
 
+function wantsHtml(req) {
+    return (req.headers.accept || '').split(',').some(value=>{
+        const [media,...parameters]=value.trim().toLowerCase().split(';');
+        return media.trim()==='text/html' && !parameters.some(parameter=>/^q\s*=\s*0(?:\.0*)?$/.test(parameter.trim()));
+    });
+}
+const visualHeaders={'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
+function dashboardDocument(res,info,ui,status=200) {
+    // Inert JSON script data; escape every '<' to prevent closing the tag.
+    const payload=JSON.stringify(info).replace(/</g,'\\u003c');
+    const t=statsWords[ui];
+    res.writeHead(status,{...visualHeaders,'Vary':res.hasHeader('Vary')?'Accept, Origin':'Accept',...(status===429||status===503?{'Retry-After':'60'}:{})});
+    res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(t.heading)} — Wikipedia Pairification</title><link rel="stylesheet" href="/assets/checker.css"><link rel="stylesheet" href="/assets/stats.css"><script src="/assets/i18n.js" defer></script><script src="/assets/stats.js" defer></script></head><body class="dashboard-page">${languageHeader(ui)}<main class="dashboard" id="stats-content">${renderStats(info,ui)}</main><script id="stats-data" type="application/json">${payload}</script><footer class="footer dashboard-footer">${sourceNotice(ui)}</footer></body></html>`);
+}
+function launcherErrorDocument(res,language,ui,key,status) {
+    const t=messages[ui], base=`/wikipedia/${language}`;
+    res.writeHead(status,{...visualHeaders,...(status===429||status===503?{'Retry-After':'60'}:{})});
+    res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(t.randomTitle)}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js" defer></script><script src="/assets/page-ui.js" defer></script></head><body class="secondary-page" data-page-title="randomTitle">${languageHeader(ui)}<main class="launcher panel"><h1 data-i18n="randomHeading">${escapeHtml(t.randomHeading)}</h1><p data-i18n="${key}">${escapeHtml(t[key])}</p><p><a data-launch="${base}/randomPage" data-i18n="randomAgain" href="${base}/randomPage?ui=${ui}">${escapeHtml(t.randomAgain)}</a></p><p><a data-launch="${base}/stats" data-i18n="stats" href="${base}/stats?ui=${ui}">${escapeHtml(t.stats)}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${escapeHtml(t.home)}</a></p>${sourceNotice(ui)}</main></body></html>`);
+}
+
 function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
     if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAIRIFIER_API_SECRET must contain at least 32 bytes');
     const languages=config.languages || ['ru'];
     // A single global HTTP limit, even when additional languages are enabled.
     let inFlight=0,windowStart=Date.now(),requests=0;
-    const statsCache=new Map();
+    const statsCache=new Map(), statsEpoch=new Map();
+    function invalidateStats(language) { statsCache.delete(language);statsEpoch.set(language,(statsEpoch.get(language)||0)+1); }
+    async function cachedStats(language,repository) {
+        let cached=statsCache.get(language);
+        if(!cached || Date.now()-cached.at>=60000) {
+            const epoch=statsEpoch.get(language)||0, at=Date.now();
+            cached={data:await repository.status(),at};
+            // A recheck may have invalidated this snapshot during the read.
+            if((statsEpoch.get(language)||0)===epoch) statsCache.set(language,cached);
+        }
+        return cached;
+    }
     const immediate=runImmediate && createImmediateRechecks(runImmediate,{...immediateOptions,
-        onComplete(language) { statsCache.delete(language); },
+        onComplete(language) { invalidateStats(language); },
         onError(language,error) { console.error(JSON.stringify({event:'immediate_maintenance_failed',language,code:String(error.code||error.name)})); }
     });
     let engineCache=null;
@@ -145,7 +177,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
     const routes=language=>{
         const base=`/wikipedia/${language}`;
         return {wiki:wikipedia(language).database,randomPage:`${base}/randomPage`,randomPageName:`${base}/randomPageName`,
-            recheckPage:`${base}/recheckPage`,stats:`${base}/stats`,readyz:`${base}/readyz`};
+            recheckPage:`${base}/recheckPage`,stats:`${base}/stats`,statsJson:`${base}/stats.json`,readyz:`${base}/readyz`};
     };
     const server=http.createServer({maxHeaderSize:8192},async(req,res)=>{
         let path,ui;
@@ -175,7 +207,11 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
         }
         if(path==='/healthz' && req.method==='GET') {send(res,200,{status:'ok'});return;}
         if(Date.now()-windowStart>=60000) {windowStart=Date.now();requests=0;}
-        if(++requests>60 || inFlight>=2) {send(res,429,{error:'RATE_LIMITED'},{'Retry-After':'60'});return;}
+        if(++requests>60 || inFlight>=2) {
+            if(repository && req.method==='GET' && route==='stats' && wantsHtml(req)) dashboardDocument(res,{language,languages,data:null},ui,429);
+            else if(repository && req.method==='GET' && route==='randomPage' && wantsHtml(req)) launcherErrorDocument(res,language,ui,'rateLimited',429);
+            else send(res,429,{error:'RATE_LIMITED'},{'Retry-After':'60'});return;
+        }
         inFlight++;
         try {
             if(req.method==='GET' && path==='/assets/pairifier-engine.js') {
@@ -197,10 +233,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
                 const info={name:'Pairifier Toolforge',version,license,licenseUrl,sourceUrl,languages:Object.fromEntries(languages.map(lang=>[lang,routes(lang)])),
                     description:messages[ui].description};
                 // Preserve JSON for clients without an explicit HTML request.
-                if ((req.headers.accept || '').split(',').some(value=>{
-                    const [media,...parameters]=value.trim().toLowerCase().split(';');
-                    return media.trim()==='text/html' && !parameters.some(parameter=>/^q\s*=\s*0(?:\.0*)?$/.test(parameter.trim()));
-                })) homeDocument(res,info,maxTextBytes,ui);
+                if (wantsHtml(req)) homeDocument(res,info,maxTextBytes,ui);
                 else send(res,200,info,{'Vary':'Accept'});
                 return;
             }
@@ -210,16 +243,18 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
                 const revision=await repository.state('active_engine');
                 send(res,revision?200:503,{ready:Boolean(revision),language,analyzerRevisionId:revision});return;
             }
-            if(req.method==='GET' && route==='stats') {
-                let cached=statsCache.get(language);
-                if(!cached || Date.now()-cached.at>60000) {cached={data:await repository.status(),at:Date.now()};statsCache.set(language,cached);}
-                send(res,200,cached.data);return;
+            if(req.method==='GET' && ['stats','stats.json'].includes(route)) {
+                const cached=await cachedStats(language,repository);
+                if(route==='stats' && wantsHtml(req)) dashboardDocument(res,{language,languages,data:cached.data,cachedAt:new Date(cached.at).toISOString()},ui);
+                else send(res,200,cached.data,route==='stats'?{'Vary':origin&&origins.has(origin)?'Accept, Origin':'Accept'}:{});
+                return;
             }
             if(req.method==='GET' && ['randomPageName','randomPage'].includes(route)) {
                 const page=await repository.randomPage();
                 if(!page) {
                     const ready=await repository.state('active_engine');
-                    send(res,ready?404:503,{error:ready?'NO_CANDIDATES':'NOT_INITIALIZED'});return;
+                    if(route==='randomPage' && wantsHtml(req)) launcherErrorDocument(res,language,ui,ready?'noCandidates':'notReady',ready?404:503);
+                    else send(res,ready?404:503,{error:ready?'NO_CANDIDATES':'NOT_INITIALIZED'});return;
                 }
                 const pageId=Number(page.page_id),revisionId=Number(page.page_revision_id);
                 const token=signToken(pageId,revisionId,config.secret,config.tokenTtlSeconds,Date.now(),language);
@@ -249,7 +284,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
                 const result=await (body.deferred?repository.enqueue(pageId,true):repository.enqueue(pageId));
                 if(result==='missing') throw new HttpError(404,'PAGE_NOT_INDEXED');
                 if(result==='full') {send(res,503,{error:'QUEUE_FULL'},{'Retry-After':'3600'});return;}
-                statsCache.delete(language);
+                invalidateStats(language);
                 send(res,202,{status:'queued',language,pageId,message:messages[ui].queued});
                 // Only a validated, committed immediate request wakes the worker.
                 // HTTP never waits for upstream fetch or analysis.
@@ -264,7 +299,9 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
             }
             else {
                 console.error(JSON.stringify({event:'http_failed',language,code:String(error.code||error.name)}));
-                send(res,503,{error:'SERVICE_UNAVAILABLE'},{'Retry-After':'60'});
+                if(req.method==='GET' && route==='stats' && repository && wantsHtml(req)) dashboardDocument(res,{language,languages,data:null},ui,503);
+                else if(req.method==='GET' && route==='randomPage' && repository && wantsHtml(req)) launcherErrorDocument(res,language,ui,'serviceUnavailable',503);
+                else send(res,503,{error:'SERVICE_UNAVAILABLE'},{'Retry-After':'60'});
             }
         } finally {inFlight--;}
     });

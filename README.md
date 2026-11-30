@@ -3,7 +3,7 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.2.6** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.2.7** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
 
 ```text
 GET https://pairification.toolforge.org/wikipedia/ru/randomPage
@@ -176,7 +176,8 @@ Use `Content-Type: application/json`. The server authenticates the token and obt
 |---|---|
 | `/healthz` | HTTP process alive; not a DB readiness check |
 | `/wikipedia/ru/readyz` | Active analyzer revision and DB readiness |
-| `/wikipedia/ru/stats` | Queue, page states and scan metrics; 60-second cache |
+| `/wikipedia/ru/stats` | Visual statistics dashboard in browsers; JSON for clients without `Accept: text/html` |
+| `/wikipedia/ru/stats.json` | Explicit JSON statistics endpoint; same snapshot and 60-second cache |
 | `/wikipedia/ru/` | Routes for this edition |
 | `/` | HTML for browser, JSON metadata for API clients |
 
@@ -190,7 +191,7 @@ Set `PAIRIFIER_LANGUAGES=ru,en` and, if needed, `PAIRIFIER_DUMPS_ROOT_EN` / `PAI
 
 ## Scan metrics
 
-`/wikipedia/ru/stats` and `status ru` expose `scanMetrics` (null before a checkpoint). `cpuSeconds` includes scanner and child analyzer; `peakMemoryBytes` estimates RSS, not the whole container's exact peak; crashed child CPU may be missing. `scanDurationSeconds` measures session time, `averagePagesPerSecond` and `averageReadBytesPerSecond` are averages over it, `totalReadBytes` counts compressed XML excluding the index. `lastSession` describes the latest session. No extra DB or MediaWiki queries are required. For container monitoring see [Grafana](https://grafana.wmcloud.org/d/TJuKfnt4z/tool-dashboard).
+`/wikipedia/ru/stats.json` (or `/wikipedia/ru/stats` with `Accept: application/json`) and `status ru` expose `scanMetrics` (null before a checkpoint). `cpuSeconds` includes scanner and child analyzer; `peakMemoryBytes` estimates RSS, not the whole container's exact peak; crashed child CPU may be missing. `scanDurationSeconds` measures session time, `averagePagesPerSecond` and `averageReadBytesPerSecond` are averages over it, `totalReadBytes` counts compressed XML excluding the index. `lastSession` describes the latest session. No extra DB or MediaWiki queries are required. For container monitoring see [Grafana](https://grafana.wmcloud.org/d/TJuKfnt4z/tool-dashboard).
 
 ## Resume across dump releases
 
@@ -211,3 +212,11 @@ This is a candidate index for manual review, not a complete MediaWiki syntax val
 Project code, browser add-on, tests and documentation: GNU Affero General Public License v3 or later, [LICENSE](LICENSE). The deployed service must provide its corresponding source, including local changes, under AGPL section 13; the linked [repository](https://github.com/petsernik/pairification) must match it. This does not relicense Wikipedia content or the downloaded script. The executable wiki script needs its own appropriate OSI-approved license; preserve third-party terms. See [sources](docs/SOURCES.md#wiki-script-license).
 
 See [Testing](docs/TESTING.md) for autonomous, HTTP, browser and SQL tests. These are not a substitute for real analyzer, MariaDB and Toolforge verification; deployment and a full dump run require separate validation.
+
+### Statistics dashboard
+
+The homepage links to the formatted `/wikipedia/ru/stats` dashboard rather than raw endpoints. It includes dump coverage, successful scans, failures, skipped pages, the distribution of indexed article states (`pending`, `resolved`, `unavailable`), the recheck queue, scan performance, analyzer readiness and last maintenance. UI language is independent of the selected Wikipedia edition, is saved in browser local storage, and is carried across visual pages. The header logo and title lead back to the homepage.
+
+`dumpProgress` describes the saved compressed XML cursor of the current dump segment: `positionBytes`, `totalBytes`, `percent`, `basis` and `seeking`. It does **not** divide accumulated `compressedBytes` by the latest dump size; those accumulated bytes can include previous releases or replayed blocks. The manifest has no count of eligible, non-redirect articles, so dump coverage is measured in bytes without additional reads of the dump. Article percentages elsewhere are calculated from article counts. When seeking in a replacement dump, the percentage is unknown until the cursor is committed. A completed logical pass can include earlier releases and failed analyses.
+
+Queue entries overlap article states. `queueDetails.pending` counts queued pending candidates, `ready` counts all due entries, and `pendingReady` counts due pending candidates. The queue percentage is `queueDetails.pending / pages.pending`; it is not a fourth slice in the status chart. The total queue can also contain resolved/unavailable entries. A zero denominator is shown as unavailable, not a fabricated percentage. `generatedAt` identifies the DB snapshot (UTC). The HTML and JSON share the existing 60-second cache; refreshing the page does not bypass it. No new schema, dump scan, or Wikimedia API request is required. The last maintenance count `resolved` includes unavailable pages, and the latest maintenance may have checked zero pages.

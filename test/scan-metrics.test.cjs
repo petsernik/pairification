@@ -80,9 +80,9 @@ test('status exposes persisted metrics without additional queries, including emp
     const repo=new Repository({language:'ru'});
     for (const stats of [null,{pages:0},{metrics:{cpuSeconds:3,totalReadBytes:20}}]) {
         let queries=0;
-        repo.connection=fn=>fn({query:async sql=>{
+        repo.transaction=fn=>fn({query:async sql=>{
             queries++;
-            if(sql.includes('COUNT(*)') && sql.includes('_queue'))return [{pages:0}];
+            if(sql.includes('COUNT(*)') && sql.includes('_queue'))return [{pages:0,ready:0,pending:0,pendingReady:0}];
             if(sql.includes('_scans'))return stats?[{stats_json:JSON.stringify(stats)}]:[];
             return [];
         }});

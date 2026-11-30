@@ -305,7 +305,7 @@ test('homepage offers AGPL or later and source links in HTML and preserves defau
   const {base,calls}=await serve(t);
   const source='https://github.com/petsernik/pairification';
   const json=await jsonRequest(base,'/');
-  assert.equal(json.body.version,'0.2.6');
+  assert.equal(json.body.version,'0.2.7');
   assert.equal(json.body.license,'AGPL-3.0-or-later');
   assert.equal(json.body.sourceUrl,source);
   assert.equal(json.headers.get('vary'),'Accept');
@@ -380,4 +380,54 @@ test('token-only recheck authenticates claims before using page identity; legacy
   assert.equal((await jsonRequest(base,path,postOptions({token,pageId:10,observedRevisionId:201}))).status,202);
   assert.equal((await jsonRequest(base,path,postOptions({token,deferred:true}))).status,202);
   assert.deepEqual(calls,[{name:'enqueue',args:[10]},{name:'enqueue',args:[10]},{name:'enqueue',args:[10,true]}]);
+});
+
+test('dashboard HTML is bilingual, links home and shares the existing JSON snapshot', async t=>{
+    const data={pages:{pending:100,resolved:25,unavailable:5},queue:12,queueDetails:{pending:10,ready:4,pendingReady:3},latestScan:{scan_id:7,dump_date:'20261101',engine_revision_id:501,status:'running',cursor_json:'{"fileIndex":0,"offset":250,"lastPageId":123}',stats_json:'{"pages":2000,"issues":130,"skipped":500,"failed":0,"rollovers":0}'},dumpProgress:{totalBytes:1000,positionBytes:250,percent:25,basis:'compressed_xml_bytes'},state:{active_engine:501},generatedAt:'2026-11-29T12:00:00Z'};
+    const {base,calls}=await serve(t,{status:async()=>data});
+    const en=await fetch(base+'/wikipedia/ru/stats',{headers:{Accept:'text/html'}});
+    assert.equal(en.status,200);assert.match(en.headers.get('content-type'),/^text\/html/);
+    assert.equal(en.headers.get('vary'),'Accept');
+    const html=await en.text();assert.match(html,/Pairification statistics/);assert.match(html,/10%/);assert.match(html,/25%/);
+    assert.match(html,/class="brand-link" data-launch="\/" href="\/\?ui=en"/);
+    assert.match(html,/\/wikipedia\/ru\/stats\.json/);
+    assert.match(html,/donut-pending/);assert.match(html,/donut-resolved/);assert.match(html,/donut-unavailable/);assert.doesNotMatch(html,/donut-queue/);
+    const ru=await (await fetch(base+'/wikipedia/ru/stats?ui=ru',{headers:{Accept:'text/html'}})).text();assert.match(ru,/Статистика парофикации/);assert.match(ru,/Проблемных статей в очереди/);assert.match(ru,/href="\/\?ui=ru"/);
+    assert.deepEqual((await jsonRequest(base,'/wikipedia/ru/stats')).body,data);
+    assert.deepEqual((await jsonRequest(base,'/wikipedia/ru/stats.json',{headers:{Accept:'text/html'}})).body,data);
+    assert.deepEqual(calls.map(c=>c.name),['status']);
+    const home=await (await fetch(base+'/?ui=ru',{headers:{Accept:'text/html'}})).text();
+    assert.match(home,/href="\/wikipedia\/ru\/stats\?ui=ru"/);
+    assert.doesNotMatch(home,/href="\/wikipedia\/ru\/(?:randomPageName|readyz|stats\.json)"/);
+    for(const file of ['stats.js','stats.css','page-ui.js'])assert.equal((await fetch(base+'/assets/'+file)).status,200);
+});
+
+test('dashboard escapes database strings and its inert JSON cannot be broken out of',async t=>{
+    const injection='</script><script>alert(1)</script><img src=x onerror=alert(2)>';
+    const {base}=await serve(t,{status:async()=>({pages:{pending:1},state:{engine_sync:{version:injection,error:injection}}})});
+    const html=await (await fetch(base+'/wikipedia/ru/stats',{headers:{Accept:'text/html'}})).text();
+    assert.ok(!html.includes(injection));assert.ok(!html.includes('<img src=x'));
+    const payload=html.match(/<script id="stats-data" type="application\/json">(.*?)<\/script>/s)[1];
+    assert.equal(JSON.parse(payload).data.state.engine_sync.version,injection);
+});
+
+test('formatted routes show a localized error page when no article or statistics is available',async t=>{
+    const {base}=await serve(t,{randomPage:async()=>null,status:async()=>{throw Error('hidden internal DB detail');}});
+    const request={headers:{Accept:'text/html'}};
+    const random=await fetch(base+'/wikipedia/ru/randomPage?ui=ru',request);assert.equal(random.status,404);
+    assert.match(await random.text(),/Пока нет доступных статей/);
+    const stats=await fetch(base+'/wikipedia/ru/stats?ui=ru',request);assert.equal(stats.status,503);
+    const html=await stats.text();assert.match(html,/Статистика временно недоступна/);assert.doesNotMatch(html,/hidden internal DB detail/);
+    assert.equal((await jsonRequest(base,'/wikipedia/ru/stats.json')).status,503);
+});
+
+test('a stats read invalidated by recheck does not repopulate the stale cache',async t=>{
+    let release,entered;
+    const begin=new Promise(r=>entered=r),hold=new Promise(r=>release=r);let count=0;
+    const {base}=await serve(t,{status:async()=>{if(++count===1){entered();await hold;return {queue:0};}return {queue:1};}});
+    const pending=jsonRequest(base,'/wikipedia/ru/stats');await begin;
+    const token=signToken(10,200,SECRET,3600);
+    assert.equal((await jsonRequest(base,'/wikipedia/ru/recheckPage',postOptions({token,deferred:true}))).status,202);
+    release();assert.equal((await pending).body.queue,0);
+    assert.equal((await jsonRequest(base,'/wikipedia/ru/stats.json')).body.queue,1);assert.equal(count,2);
 });
