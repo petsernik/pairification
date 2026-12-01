@@ -4,6 +4,9 @@
 const path = require('node:path');
 const { wikipedia, enabledLanguages } = require('./wikis.cjs');
 
+// Shared by queue scheduling and the public explanation of the delay.
+const DEFERRED_RECHECK_HOURS = 2;
+
 function integer(env, name, fallback, min, max) {
     const value = env[name] === undefined ? fallback : Number(env[name]);
     if (!Number.isSafeInteger(value) || value < min || value > max) {
@@ -57,6 +60,7 @@ function loadConfig(env = process.env, language = 'ru') {
         maxTextBytes: integer(env, 'PAIRIFIER_MAX_TEXT_BYTES', 2100000, 1000, 2100000),
         analyzerTimeoutMs: integer(env, 'PAIRIFIER_ANALYZER_TIMEOUT_MS', 8000, 1000, 15000),
         maxQueue: 1000,
+        deferredRecheckHours: DEFERRED_RECHECK_HOURS,
         tokenTtlSeconds: 7 * 86400,
         leaseSeconds: 7200
     };
@@ -64,4 +68,4 @@ function loadConfig(env = process.env, language = 'ru') {
     return cfg;
 }
 
-module.exports = { loadConfig };
+module.exports = { loadConfig, DEFERRED_RECHECK_HOURS };

@@ -66,3 +66,7 @@ For incremental checking, check several paragraphs, edit only one, and verify th
 ## Immediate rechecks
 
 `node --test test/immediate-rechecks.test.cjs test/server.test.cjs test/wiki.test.cjs` covers coalesced wakeups, signed immediate versus deferred POST, bounded lock retries, priority filtering and global cooldown. For a local smoke test, run the webservice, obtain a token with `randomPageName`, and send a normal `recheckPage` POST. Expect HTTP 202 before the background result and `immediate_maintenance_finished` in the server console; no manual maintain command is required for that immediate request. Real concurrent DB integration is opt-in as above.
+
+### Minimum issue count
+
+`node --test test/random-filter.test.cjs test/server.test.cjs` checks both endpoints, the inclusive minimum, query validation, empty selections, language switching and the non-destructive index migration with mocked connections. The optional MariaDB integration test also verifies the real index migration and selection.

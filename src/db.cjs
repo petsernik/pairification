@@ -8,12 +8,18 @@ const { tablesFor } = require('./wikis.cjs');
 const { shouldAccept } = require('./domain.cjs');
 const { manifestForStorage } = require('./dumps.cjs');
 const { dumpProgress } = require('./stats-progress.cjs');
+const { emptySkipCounts, skippedDetails } = require('./skip-details.cjs');
+const { DEFERRED_RECHECK_HOURS } = require('./config.cjs');
 
 function json(value) { return JSON.stringify(value); }
 function utcDay() { return new Date().toISOString().slice(0, 10); }
 
 class Repository {
-    constructor(config) { this.config = config; this.tables = tablesFor(config.language || 'ru'); }
+    constructor(config) {
+        this.config = config;
+        this.tables = tablesFor(config.language || 'ru');
+        this.deferredRecheckHours = config.deferredRecheckHours ?? DEFERRED_RECHECK_HOURS;
+    }
 
     async connection(fn, withoutDatabase = false) {
         const { db } = this.config;
@@ -198,11 +204,24 @@ class Repository {
         });
     }
 
-    async randomPage() {
+    async randomPage(issueCountAtLeast = null) {
+        if (issueCountAtLeast !== null && (!Number.isInteger(issueCountAtLeast) || issueCountAtLeast < 1 || issueCountAtLeast > 0xffffffff)) {
+            throw new RangeError('Invalid minimum issue count');
+        }
         return this.connection(async c => {
             const pivot = Math.random();
-            let rows = await c.query(`SELECT * FROM ${this.tables.pages} WHERE status='pending' AND random_key>=? ORDER BY random_key LIMIT 1`, [pivot]);
-            if (!rows.length) rows = await c.query(`SELECT * FROM ${this.tables.pages} WHERE status='pending' ORDER BY random_key LIMIT 1`);
+            let rows;
+            if (issueCountAtLeast === null) {
+                rows = await c.query(`SELECT * FROM ${this.tables.pages} WHERE status='pending' AND random_key>=? ORDER BY random_key LIMIT 1`, [pivot]);
+                if (!rows.length) rows = await c.query(`SELECT * FROM ${this.tables.pages} WHERE status='pending' ORDER BY random_key LIMIT 1`);
+            } else {
+                // The covering index filters candidates without fetching each full page row.
+                // Scan the two disjoint ranges of the random-key ring at most once.
+                const table = this.tables.pages;
+                const select = comparison => `SELECT p.* FROM ${table} AS p JOIN (SELECT page_id FROM ${table} FORCE INDEX (random_candidate_issues) WHERE status='pending' AND random_key${comparison}? AND issue_count>=? ORDER BY random_key LIMIT 1) AS picked ON p.page_id=picked.page_id`;
+                rows = await c.query(select('>='), [pivot, issueCountAtLeast]);
+                if (!rows.length) rows = await c.query(select('<'), [pivot, issueCountAtLeast]);
+            }
             if (!rows.length) return null;
             const state = await c.query(`SELECT value FROM ${this.tables.state} WHERE state_key=?`, ['active_engine']);
             return { ...rows[0], active_engine_revision_id: state.length ? JSON.parse(state[0].value) : null };
@@ -225,7 +244,7 @@ class Repository {
             const counts = await c.query(`SELECT COUNT(*) AS n FROM ${this.tables.queue}`);
             if (counts[0].n >= this.config.maxQueue) return 'full';
             if (deferred) {
-                await c.query(`INSERT INTO ${this.tables.queue}(page_id,priority,due_at) VALUES (?,1,TIMESTAMPADD(HOUR,2,UTC_TIMESTAMP()))`, [pageId]);
+                await c.query(`INSERT INTO ${this.tables.queue}(page_id,priority,due_at) VALUES (?,1,TIMESTAMPADD(HOUR,?,UTC_TIMESTAMP()))`, [pageId,this.deferredRecheckHours]);
             } else {
                 await c.query(`INSERT INTO ${this.tables.queue}(page_id,priority) VALUES (?,0)`, [pageId]);
             }
@@ -272,7 +291,7 @@ class Repository {
         return this.transaction(async c => {
             await this.assertLease(c, lease);
             const result = await c.query(`INSERT INTO ${this.tables.scans}(dump_date,identity,manifest,engine_revision_id,cursor_json,status,stats_json)
-                VALUES (?,?,?,?,?,'running',?)`, [dump.date,dump.identity,json(manifestForStorage(dump)),engineRevisionId,json({fileIndex:0,offset:0,lastPageId:0,pageIdOrdered:true}),json({pages:0,issues:0,skipped:0,failed:0,compressedBytes:0,firstDumpDate:dump.date,rollovers:0})]);
+                VALUES (?,?,?,?,?,'running',?)`, [dump.date,dump.identity,json(manifestForStorage(dump)),engineRevisionId,json({fileIndex:0,offset:0,lastPageId:0,pageIdOrdered:true}),json({pages:0,issues:0,skipped:0,skippedDetails:{...emptySkipCounts(),unclassified:0},failed:0,compressedBytes:0,firstDumpDate:dump.date,rollovers:0})]);
             return (await c.query(`SELECT * FROM ${this.tables.scans} WHERE scan_id=?`, [result.insertId]))[0];
         });
     }
@@ -331,11 +350,14 @@ class Repository {
             const states = await c.query(`SELECT state_key,value FROM ${this.tables.state} WHERE state_key IN ('active_engine','engine_sync','last_maintenance')`);
             const scan = scans[0] || null;
             const progress = dumpProgress(scan);
+            const scanStats = scan ? JSON.parse(scan.stats_json) : null;
             // Never expose stored filesystem paths or the dump manifest itself.
             const latestScan = scan ? Object.fromEntries(Object.entries(scan).filter(([key])=>key!=='manifest')) : null;
             return { pages: Object.fromEntries(counts.map(r => [r.status,r.pages])), queue: Number(queue.pages),
                 queueDetails: {ready:Number(queue.ready),pending:Number(queue.pending),pendingReady:Number(queue.pendingReady)},
-                latestScan, dumpProgress:progress, scanMetrics: scan ? (JSON.parse(scan.stats_json).metrics || null) : null,
+                deferredRecheckHours: this.deferredRecheckHours,
+                latestScan, dumpProgress:progress, scanMetrics: scanStats?.metrics || null,
+                skippedDetails: skippedDetails(scanStats),
                 state: Object.fromEntries(states.map(r => [r.state_key,JSON.parse(r.value)])), generatedAt:new Date().toISOString() };
         });
     }

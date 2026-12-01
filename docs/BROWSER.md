@@ -25,7 +25,7 @@ The add-on targets `https://ru.wikipedia.org`; it does not run on other domains,
 
 ## Without the add-on
 
-Open `https://pairification.toolforge.org/wikipedia/ru/randomPage?ui=en`. The launcher attempts to open a candidate in a new tab; click the fallback link if blocked. Pairifier itself must be installed. The launcher queues a delayed recheck (two hours) without requiring publication confirmation. The server checks actual published text; subsequent stale-candidate checks can pick up later edits subject to available budget.
+Open `https://pairification.toolforge.org/wikipedia/ru/randomPage?ui=en`. Use `?issueCountAtLeast=10&ui=en` to require at least ten recorded issues, or change the minimum in the launcher form. The launcher attempts to open a candidate in a new tab; click the fallback link if blocked. Pairifier itself must be installed. The launcher queues a delayed recheck (two hours) without requiring publication confirmation. The server checks actual published text; subsequent stale-candidate checks can pick up later edits subject to available budget.
 
 ## When a recheck is requested
 

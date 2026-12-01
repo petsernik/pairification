@@ -305,7 +305,7 @@ test('homepage offers AGPL or later and source links in HTML and preserves defau
   const {base,calls}=await serve(t);
   const source='https://github.com/petsernik/pairification';
   const json=await jsonRequest(base,'/');
-  assert.equal(json.body.version,'0.2.7');
+  assert.equal(json.body.version,'0.2.8');
   assert.equal(json.body.license,'AGPL-3.0-or-later');
   assert.equal(json.body.sourceUrl,source);
   assert.equal(json.headers.get('vary'),'Accept');
@@ -331,7 +331,7 @@ test('random article launcher supports English independently of Wikipedia editio
   const html=await response.text();
   assert.equal(response.status,200);assert.match(html,/<html lang="en">/);
   assert.match(html,/Random article for pairing review/);assert.match(html,/Choose another article/);
-  assert.match(html,/\/wikipedia\/ru\/randomPage\?ui=en/);assert.match(html,/https:\/\/ru\.wikipedia\.org\/wiki\//);
+  assert.match(html,/action="\/wikipedia\/ru\/randomPage" method="get"/);assert.match(html,/name="ui" value="en" data-ui-field/);assert.match(html,/https:\/\/ru\.wikipedia\.org\/wiki\//);
   assert.match(html,/data-recheck="\/wikipedia\/ru\/recheckPage"/);
   assert.deepEqual(calls.map(call=>call.name),['randomPage']);
 });
@@ -383,7 +383,7 @@ test('token-only recheck authenticates claims before using page identity; legacy
 });
 
 test('dashboard HTML is bilingual, links home and shares the existing JSON snapshot', async t=>{
-    const data={pages:{pending:100,resolved:25,unavailable:5},queue:12,queueDetails:{pending:10,ready:4,pendingReady:3},latestScan:{scan_id:7,dump_date:'20261101',engine_revision_id:501,status:'running',cursor_json:'{"fileIndex":0,"offset":250,"lastPageId":123}',stats_json:'{"pages":2000,"issues":130,"skipped":500,"failed":0,"rollovers":0}'},dumpProgress:{totalBytes:1000,positionBytes:250,percent:25,basis:'compressed_xml_bytes'},state:{active_engine:501},generatedAt:'2026-11-29T12:00:00Z'};
+    const data={pages:{pending:100,resolved:25,unavailable:5},queue:12,queueDetails:{pending:10,ready:4,pendingReady:3},deferredRecheckHours:5,latestScan:{scan_id:7,dump_date:'20261101',engine_revision_id:501,status:'running',cursor_json:'{"fileIndex":0,"offset":250,"lastPageId":123}',stats_json:'{"pages":2000,"issues":130,"skipped":500,"failed":0,"rollovers":0}'},dumpProgress:{totalBytes:1000,positionBytes:250,percent:25,basis:'compressed_xml_bytes'},state:{active_engine:501},generatedAt:'2026-11-29T12:00:00Z'};
     const {base,calls}=await serve(t,{status:async()=>data});
     const en=await fetch(base+'/wikipedia/ru/stats',{headers:{Accept:'text/html'}});
     assert.equal(en.status,200);assert.match(en.headers.get('content-type'),/^text\/html/);
@@ -391,8 +391,9 @@ test('dashboard HTML is bilingual, links home and shares the existing JSON snaps
     const html=await en.text();assert.match(html,/Pairification statistics/);assert.match(html,/10%/);assert.match(html,/25%/);
     assert.match(html,/class="brand-link" data-launch="\/" href="\/\?ui=en"/);
     assert.match(html,/\/wikipedia\/ru\/stats\.json/);
+    assert.match(html,/after 5 hours/);assert.match(html,/Total in queue<\/dt><dd>12<\/dd>/);
     assert.match(html,/donut-pending/);assert.match(html,/donut-resolved/);assert.match(html,/donut-unavailable/);assert.doesNotMatch(html,/donut-queue/);
-    const ru=await (await fetch(base+'/wikipedia/ru/stats?ui=ru',{headers:{Accept:'text/html'}})).text();assert.match(ru,/Статистика парофикации/);assert.match(ru,/Проблемных статей в очереди/);assert.match(ru,/href="\/\?ui=ru"/);
+    const ru=await (await fetch(base+'/wikipedia/ru/stats?ui=ru',{headers:{Accept:'text/html'}})).text();assert.match(ru,/Статистика парофикации/);assert.match(ru,/Проблемных статей в очереди/);assert.match(ru,/через 5 часов/);assert.match(ru,/href="\/\?ui=ru"/);
     assert.deepEqual((await jsonRequest(base,'/wikipedia/ru/stats')).body,data);
     assert.deepEqual((await jsonRequest(base,'/wikipedia/ru/stats.json',{headers:{Accept:'text/html'}})).body,data);
     assert.deepEqual(calls.map(c=>c.name),['status']);
@@ -430,4 +431,68 @@ test('a stats read invalidated by recheck does not repopulate the stale cache',a
     assert.equal((await jsonRequest(base,'/wikipedia/ru/recheckPage',postOptions({token,deferred:true}))).status,202);
     release();assert.equal((await pending).body.queue,0);
     assert.equal((await jsonRequest(base,'/wikipedia/ru/stats.json')).body.queue,1);assert.equal(count,2);
+});
+
+
+test('minimum issue count is passed to both random routes; form keeps the filter and UI language',async t=>{
+    const {base,calls}=await serve(t,{randomPage:async minimum=>({...candidate,issue_count:minimum??2})});
+    const json=await jsonRequest(base,'/wikipedia/ru/randomPageName?issueCountAtLeast=12');
+    assert.equal(json.status,200);assert.equal(json.body.issueCount,12);
+    assert.ok(verifyToken(json.body.token,10,SECRET));
+    const page=await fetch(base+'/wikipedia/ru/randomPage?issueCountAtLeast=12&ui=ru',{headers:{Accept:'text/html'}});
+    assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/form-action 'self'/);
+    const html=await page.text();
+    assert.match(html,/Минимальное количество нарушений/);
+    assert.match(html,/name="issueCountAtLeast" min="1" max="4294967295" step="1" value="12"/);
+    assert.match(html,/name="ui" value="ru" data-ui-field/);
+    assert.match(html,/Нарушений при последней проверке<\/span>: <strong>12<\/strong>/);
+    assert.match(html,/type="submit" data-i18n="randomAgain"/);
+    const old=await jsonRequest(base,'/wikipedia/ru/randomPageName');assert.equal(old.body.issueCount,2);
+    assert.deepEqual(calls,[{name:'randomPage',args:[12]},{name:'randomPage',args:[12]},{name:'randomPage',args:[]}]);
+});
+
+test('invalid minimum issue counts fail without any database work; valid maximum is accepted',async t=>{
+    const {base,calls}=await serve(t,{randomPage:async minimum=>({...candidate,issue_count:minimum})});
+    for(const value of ['', '0', '-1', '1.5', '1e2', 'NaN', '4294967296', '3&issueCountAtLeast=4', '1%20OR%201=1']) {
+        const result=await jsonRequest(base+'/','wikipedia/ru/randomPageName?issueCountAtLeast='+value);
+        assert.equal(result.status,400,value);
+        assert.equal(result.body.error,'INVALID_ISSUE_COUNT_AT_LEAST');
+    }
+    const html=await fetch(base+'/wikipedia/ru/randomPage?issueCountAtLeast=-1&ui=ru',{headers:{Accept:'text/html'}});
+    assert.equal(html.status,400);assert.match(await html.text(),/должно быть целым числом/);
+    assert.deepEqual(calls,[]);
+    assert.equal((await jsonRequest(base,'/wikipedia/ru/randomPageName?issueCountAtLeast=4294967295')).body.issueCount,4294967295);
+    assert.deepEqual(calls,[{name:'randomPage',args:[4294967295]}]);
+});
+
+test('empty filtered selection never falls back to unfiltered candidates and keeps a usable form',async t=>{
+    const {base,calls}=await serve(t,{randomPage:async minimum=>minimum===null||minimum===undefined?candidate:null});
+    const path='/wikipedia/ru/randomPage';
+    const page=await fetch(base+path+'?issueCountAtLeast=50&ui=en',{headers:{Accept:'text/html'}});
+    assert.equal(page.status,404);assert.match(page.headers.get('content-security-policy'),/form-action 'self'/);
+    const html=await page.text();assert.match(html,/No articles meet this minimum issue count/);
+    assert.match(html,/action="\/wikipedia\/ru\/randomPage" method="get"/);
+    assert.match(html,/name="issueCountAtLeast" min="1" max="4294967295" step="1" value="50"/);
+    assert.doesNotMatch(html,/data-token=|window\.open/);
+    assert.deepEqual((await jsonRequest(base,path+'Name?issueCountAtLeast=50')).body,{error:'NO_CANDIDATES'});
+    assert.deepEqual(calls,[{name:'randomPage',args:[50]},{name:'state',args:['active_engine']},{name:'randomPage',args:[50]},{name:'state',args:['active_engine']}]);
+});
+
+test('launcher language switch keeps the chosen threshold and submits the newly selected UI language',async t=>{
+    const {base}=await serve(t,{randomPage:async minimum=>({...candidate,issue_count:minimum})});
+    const html=await (await fetch(base+'/wikipedia/ru/randomPage?issueCountAtLeast=8&ui=en')).text();
+    const script=html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1];
+    const handlers={}, uiField={value:'en'}, numberField={value:'17'}, heading={dataset:{i18n:'randomHeading'}}, saved=[];
+    const btn={dataset:{language:'ru'},addEventListener:(name,fn)=>{handlers[name]=fn;},setAttribute(){}};
+    const link={dataset:{token:'test',recheck:'/wikipedia/ru/recheckPage'},addEventListener(){}};
+    const message={};let currentUrl='http://localhost/wikipedia/ru/randomPage?issueCountAtLeast=8&ui=en';
+    const i18n={...require('../public/i18n.js'),saveLanguage:v=>saved.push(v),loadLanguage:()=>null};
+    require('node:vm').runInNewContext(script,{
+        pairificationI18n:i18n, URL,URLSearchParams, location:{href:currentUrl,search:'?issueCountAtLeast=8&ui=en'},history:{replaceState:(_a,_b,url)=>{currentUrl=String(url);}},
+        document:{documentElement:{lang:'en'},getElementById:id=>id==='article'?link:message,querySelectorAll:sel=>({'[data-i18n]':[heading],'[data-launch]':[],'[data-language]':[btn],'[data-ui-field]':[uiField]})[sel]||[],querySelector:()=>({setAttribute(){}})},
+        window:{open:()=>null}
+    });
+    handlers.click();assert.equal(uiField.value,'ru');assert.equal(numberField.value,'17');
+    assert.equal(new URL(currentUrl).searchParams.get('issueCountAtLeast'),'8');assert.equal(new URL(currentUrl).searchParams.get('ui'),'ru');
+    assert.equal(heading.textContent,i18n.messages.ru.randomHeading);assert.deepEqual(saved,['en','ru']);
 });

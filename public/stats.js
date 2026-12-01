@@ -13,8 +13,9 @@
             seekNote:'Waiting to locate the previous page ID in the replacement dump.', noScan:'The first scan has not started yet.', noMetrics:'No scan metrics are available yet.',
             clean:'No errors detected', issues:'Articles with errors', skipped:'Skipped pages', failed:'Analysis failures',
             candidates:'Article review status', candidateNote:'Current states of articles recorded in the database, not all Wikipedia articles. Fixed is not a lifetime count of edits.',
-            queueTitle:'Recheck queue', queueNote:'Share of remaining articles that are in the queue. Queue entries for resolved or unavailable pages are counted separately.',
-            queuePending:'Pending articles queued', queueTotal:'Total queue entries', queueOther:'Other queued entries', readyNow:'Due now (all)', readyPending:'Due now (pending)', delayed:'Not due yet',
+            queueTitle:'Recheck queue', queueNote:'The percentage covers pending articles only; the three counts include all queue entries.',
+            queueDelayNote:delay=>`A new deferred entry created when opening a random article becomes due ${delay?'after '+delay:'after the configured delay'}, whether or not the article has been fixed. A notification of a saved edit removes the delay. Due entries are processed when maintenance runs, subject to the service limits.`,
+            queuePending:'Pending articles queued', queueTotal:'Total in queue', readyNow:'Ready for recheck', delayed:'Awaiting recheck time',
             details:'Scan details', running:'Running pass', completed:'Completed', abandoned:'Abandoned', unknown:'Not available', notStarted:'Not started',
             scanId:'Pass ID', firstDump:'First dump release', currentDump:'Current dump release', rollovers:'Dump changes', lastRollover:'Last dump change', seekId:'Seek page ID',
             started:'Started (UTC)', finished:'Finished (UTC)', scanRevision:'Pinned analyzer revision', activeRevision:'Active analyzer revision', cursor:'Checkpoint', fileIndex:'File index', offset:'File offset', lastPageId:'Last page ID', ordered:'Ordered page IDs',
@@ -35,8 +36,9 @@
             seekNote:'Ожидается поиск прежнего ID страницы в новом выпуске дампа.', noScan:'Первый проход ещё не начат.', noMetrics:'Метрики сканирования пока отсутствуют.',
             clean:'Без обнаруженных нарушений', issues:'Статей с нарушениями', skipped:'Пропущено страниц', failed:'Ошибок анализа',
             candidates:'Состояние проблемных статей', candidateNote:'Текущие состояния статей, учтённых в базе, а не всей Википедии. «Исправлено» — не историческое число правок.',
-            queueTitle:'Очередь перепроверок', queueNote:'Доля оставшихся проблемных статей, поставленных в очередь. Записи для исправленных или недоступных страниц учитываются отдельно.',
-            queuePending:'Проблемных статей в очереди', queueTotal:'Всего записей в очереди', queueOther:'Других записей в очереди', readyNow:'Готовы к проверке (все)', readyPending:'Готовы к проверке (проблемные)', delayed:'Ожидают срока',
+            queueTitle:'Очередь перепроверок', queueNote:'Процент рассчитан только для проблемных статей, а три счётчика учитывают все записи очереди.',
+            queueDelayNote:delay=>`Новая отложенная запись, созданная при открытии случайной статьи, становится готовой к перепроверке ${delay?'через '+delay:'после установленной задержки'} — независимо от того, была ли статья исправлена. Уведомление о сохранении правки снимает задержку. Готовые записи обрабатываются при запуске обслуживания с учётом лимитов сервиса.`,
+            queuePending:'Проблемных статей в очереди', queueTotal:'Всего в очереди', readyNow:'Готовы к перепроверке', delayed:'Ожидают срока перепроверки',
             details:'Сведения о проходе', running:'Незавершённый проход', completed:'Завершён', abandoned:'Прерван', unknown:'Нет данных', notStarted:'Не начат',
             scanId:'ID прохода', firstDump:'Первый выпуск дампа', currentDump:'Текущий выпуск дампа', rollovers:'Смены выпуска', lastRollover:'Последняя смена дампа', seekId:'ID для поиска',
             started:'Начало (UTC)', finished:'Завершение (UTC)', scanRevision:'Закреплённая ревизия анализатора', activeRevision:'Активная ревизия анализатора', cursor:'Контрольная точка', fileIndex:'Индекс файла', offset:'Смещение в файле', lastPageId:'Последний ID страницы', ordered:'ID по возрастанию',
@@ -61,7 +63,7 @@
         const scan=data?.latestScan||null, stats=parse(scan?.stats_json),cursor=parse(scan?.cursor_json);
         return {pending,resolved,unavailable,known,queue,queuedPending,ready,pendingReady,queueShare:ratio(queuedPending,pending),
             scan,stats,cursor,progress:data?.dumpProgress||null,metrics:data?.scanMetrics||stats.metrics||null,state:data?.state||{},
-            generatedAt:data?.generatedAt||null};
+            deferredRecheckHours:num(data?.deferredRecheckHours),generatedAt:data?.generatedAt||null};
     }
     function render(info,ui){
         ui=ui==='ru'?'ru':'en'; const t=words[ui], e=esc;
@@ -72,6 +74,13 @@
         const time=value=>{let x=num(value);if(x===null)return '—';if(x<60)return `${f.format(x)} ${t.seconds}`;x=Math.round(x);return `${x>=3600?`${n(Math.floor(x/3600))} ${t.hours} `:''}${Math.floor(x%3600/60)} ${t.minutes} ${x%60} ${t.seconds}`;};
         const utc=value=>{if(!value||typeof value!=='string')return '—';const normalized=value.includes('T')?value:value.replace(' ','T')+'Z';const date=new Date(normalized);return Number.isFinite(date.getTime())?new Intl.DateTimeFormat(ui==='ru'?'ru-RU':'en-GB',{dateStyle:'medium',timeStyle:'medium',timeZone:'UTC'}).format(date):'—';};
         const dumpDate=value=>typeof value==='string'&&/^\d{8}$/.test(value)?`${value.slice(0,4)}-${value.slice(4,6)}-${value.slice(6,8)}`:'—';
+        const releaseDate=value=>{
+            const iso=dumpDate(value);
+            if(iso==='—')return iso;
+            const date=new Date(iso+'T00:00:00Z');
+            if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==iso)return '—';
+            return new Intl.DateTimeFormat(ui==='ru'?'ru-RU':'en-GB',{day:ui==='ru'?'2-digit':'numeric',month:ui==='ru'?'2-digit':'short',year:'numeric',timeZone:'UTC'}).format(date);
+        };
         const title=language=>language==='ru'?t.russian:language==='en'?t.english:language;
         const lang=info.language==='en'?'en':'ru', base=`/wikipedia/${lang}`, m=model(info.data);
         const link=(path,label,cls='')=>`<a class="${cls}" href="${e(path)}?ui=${ui}">${e(label)}</a>`;
@@ -97,9 +106,10 @@
         const legend=`<div class="stat-pie-legend">${pieRows.map(([kind,label,value])=>`<div><span class="dot dot-${kind}"></span><span>${e(label)}</span><strong>${e(n(value))}</strong><span class="stat-percent">${e(pct(ratio(value,m.known)))}</span></div>`).join('')}</div>`;
         const overview=card(t.candidates,`<div class="stat-pie-layout">${pie}${legend}</div>${note(t.candidateNote)}`);
         const q=m.queuedPending===null?'—':n(m.queuedPending);
-        const queueCard=card(t.queueTitle,`<div class="progress-caption"><strong>${e(pct(m.queueShare))}</strong><span>${e(q)} / ${e(n(m.pending))} · ${e(t.queuePending)}</span></div>${m.queueShare!==null?bar(m.queueShare,t.queueTitle,'queue-progress'):''}${dl([kv(t.queueTotal,n(m.queue)),kv(t.queueOther,m.queuedPending===null?'—':n(Math.max(0,m.queue-m.queuedPending))),kv(t.readyNow,n(m.ready)),kv(t.readyPending,n(m.pendingReady)),kv(t.delayed,m.ready===null?'—':n(Math.max(0,m.queue-m.ready)))])}${note(t.queueNote)}`);
+        const queueDelay=m.deferredRecheckHours!==null?new Intl.NumberFormat(ui==='ru'?'ru-RU':'en-US',{style:'unit',unit:'hour',unitDisplay:'long'}).format(m.deferredRecheckHours):null;
+        const queueCard=card(t.queueTitle,`<div class="progress-caption"><strong>${e(pct(m.queueShare))}</strong><span>${e(q)} / ${e(n(m.pending))} · ${e(t.queuePending)}</span></div>${m.queueShare!==null?bar(m.queueShare,t.queueTitle,'queue-progress'):''}${dl([kv(t.queueTotal,n(m.queue)),kv(t.readyNow,n(m.ready)),kv(t.delayed,m.ready===null?'—':n(Math.max(0,m.queue-m.ready)))])}${note(t.queueNote)}${note(t.queueDelayNote(queueDelay))}`);
         const progress=m.progress, coverage=progress?.percent;
-        const scanCard=card(t.scan,m.scan?`<div class="progress-caption"><strong>${e(pct(coverage))}</strong><span class="stat-chip">${e(stateName(m.scan.status))}</span></div>${num(coverage)!==null?bar(coverage,t.scan):''}<p class="stat-note">${e(t.scanSub)} · ${e(formatBytes(progress?.positionBytes))} / ${e(formatBytes(progress?.totalBytes))}</p>${progress?.seeking?note(t.seekNote):''}${note(t.progressNote)}<div class="stat-mini-grid">${kpi(t.checked,n(m.stats.pages),'')}${kpi(t.issues,n(m.stats.issues),pct(issueShare),'pending')}${kpi(t.clean,num(m.stats.pages)===null?'—':n(Math.max(0,count(m.stats.pages)-count(m.stats.issues))),pct(ratio(Math.max(0,count(m.stats.pages)-count(m.stats.issues)),num(m.stats.pages))),'resolved')}${kpi(t.failed,n(m.stats.failed),'')}${kpi(t.skipped,n(m.stats.skipped),'')}</div>${note(t.scanCountsNote)}${note(t.snapshotNote)}`:`<p>${e(t.noScan)}</p>`);
+        const scanCard=card(t.scan,m.scan?`<div class="progress-caption"><strong>${e(pct(coverage))}</strong><span class="stat-chip">${e(stateName(m.scan.status))}</span></div>${num(coverage)!==null?bar(coverage,t.scan):''}<p class="stat-note">${e(t.scanSub)} · ${e(formatBytes(progress?.positionBytes))} / ${e(formatBytes(progress?.totalBytes))}</p>${progress?.seeking?note(t.seekNote):''}${note(t.progressNote)}<div class="stat-mini-grid">${kpi(t.checked,n(m.stats.pages),'')}${kpi(t.issues,n(m.stats.issues),pct(issueShare),'pending')}${kpi(t.clean,num(m.stats.pages)===null?'—':n(Math.max(0,count(m.stats.pages)-count(m.stats.issues))),pct(ratio(Math.max(0,count(m.stats.pages)-count(m.stats.issues)),num(m.stats.pages))),'resolved')}${kpi(t.failed,n(m.stats.failed),'')}${kpi(t.skipped,n(m.stats.skipped),'')}${kpi(t.currentDump,releaseDate(m.scan.dump_date),'')}</div>${note(t.scanCountsNote)}${note(t.snapshotNote)}`:`<p>${e(t.noScan)}</p>`);
         const scanDetails=card(t.details,m.scan?`<div class="stat-detail-grid">${detail(t.scan,[kv(t.scanId,n(m.scan.scan_id)),kv(t.firstDump,dumpDate(m.stats.firstDumpDate||m.scan.dump_date)),kv(t.currentDump,dumpDate(m.scan.dump_date)),kv(t.started,utc(m.scan.created_at)),kv(t.finished,utc(m.scan.finished_at)),kv(t.scanRevision,rev(m.scan.engine_revision_id),true),kv(t.rollovers,n(m.stats.rollovers)),...(m.stats.lastRollover?[kv(t.lastRollover,`${dumpDate(m.stats.lastRollover.from)} → ${dumpDate(m.stats.lastRollover.to)}`),kv(t.seekId,n(m.stats.lastRollover.seekPageId))]:[])])}${detail(t.cursor,[kv(t.fileIndex,n(m.cursor.fileIndex)),kv(t.offset,formatBytes(m.cursor.offset)),kv(t.lastPageId,n(m.cursor.lastPageId)),kv(t.ordered,bool(m.cursor.pageIdOrdered)),...(m.cursor.seekPageId?[kv(t.seekId,n(m.cursor.seekPageId))]:[])])}</div>`:`<p>${e(t.noScan)}</p>`);
         const metrics=m.metrics, last=metrics?.lastSession||{};
         const metricRows=[[t.duration,'scanDurationSeconds',time],[t.cpu,'cpuSeconds',time],[t.peak,'peakMemoryBytes',formatBytes],[t.attempted,'attemptedPages',n],[t.bytesRead,'totalReadBytes',formatBytes],[t.pagesRate,'averagePagesPerSecond',n],[t.readRate,'averageReadBytesPerSecond',v=>num(v)===null?'—':formatBytes(v)+t.perSecond]];

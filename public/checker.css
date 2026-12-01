@@ -15,3 +15,12 @@
 /* Shared identity link on every formatted page. */
 .brand-link{display:flex;align-items:center;gap:10px;min-width:0;color:var(--text);text-decoration:none}.brand-link:hover .brand{color:var(--accent)}.brand-link .brand{overflow-wrap:anywhere}.secondary-page{height:auto;min-height:100dvh}.secondary-page header{flex:none}
 @media(max-width:520px){.brand-link{gap:7px}}
+
+/* The random-article launcher keeps its filters accessible even when no candidate exists. */
+.launcher .random-filter{margin:18px 0 14px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.random-filter label{display:block;font-size:13px;font-weight:720;margin-bottom:8px}
+.random-filter-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.random-filter-controls input[type=number]{width:150px;max-width:100%;min-width:0;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--editor);color:var(--text);font:inherit;font-variant-numeric:tabular-nums}
+.launcher .random-filter-hint{margin:8px 0 0;font-size:12px}
+.launcher .recorded-issues{font-size:13px;margin:6px 0 12px}.recorded-issues strong{color:var(--text);font-variant-numeric:tabular-nums}
+@media(max-width:520px){.random-filter-controls{align-items:stretch}.random-filter-controls input[type=number]{width:100%}}

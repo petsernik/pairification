@@ -24,6 +24,8 @@ return [
  KEY random_candidate (status, random_key),
  KEY recheck_order (status, checked_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+// Idempotent migration for existing installations: no rows are rewritten by the application.
+`ALTER TABLE ${t.pages} ADD INDEX IF NOT EXISTS random_candidate_issues (status, random_key, issue_count)`,
 `CREATE TABLE IF NOT EXISTS ${t.queue} (
  page_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
  priority TINYINT NOT NULL DEFAULT 1, attempts INT UNSIGNED NOT NULL DEFAULT 0,

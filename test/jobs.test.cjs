@@ -210,6 +210,9 @@ test('resumed pass keeps the pinned engine and cursor even if the active engine 
     const repository = new MemoryRepository();
     await repository.startScan(dump, 100);
     repository.scanRow.cursor_json = JSON.stringify({ fileIndex: 0, offset: fixture.groupLengths[0] });
+    const oldStats = JSON.parse(repository.scanRow.stats_json);
+    Object.assign(oldStats, { pages: 50, issues: 10, skipped: 23 });
+    repository.scanRow.stats_json = JSON.stringify(oldStats);
     repository.active = 200;
     repository.engines.set(200, engine(200));
     repository.afterCommit = () => {
@@ -223,6 +226,12 @@ test('resumed pass keeps the pinned engine and cursor even if the active engine 
     assert.ok(results.every(row => row.engineRevisionId === 100));
     assert.deepEqual(repository.engineReads, [100]);
     assert.equal(repository.scanRow.status, 'completed');
+    const resumedStats = JSON.parse(repository.scanRow.stats_json);
+    assert.equal(repository.started, 1);
+    assert.equal(resumedStats.pages, 54);
+    assert.equal(resumedStats.skippedDetails.unclassified, 23);
+    assert.equal(resumedStats.skipped, Object.values(resumedStats.skippedDetails).reduce((a,b)=>a+b,0));
+    assert.ok(resumedStats.skipped > 23);
     assert.deepEqual(repository.budgets, [{ name: 'dump_sessions', amount: 1, limit: 1 }]);
 });
 

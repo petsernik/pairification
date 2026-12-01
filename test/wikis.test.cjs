@@ -36,9 +36,9 @@ test('language tables are disjoint; lease and daily quota tables stay shared',()
 test('repository reads and writes the chosen wiki; delayed open never postpones existing request',async()=>{
     for(const language of ['ru','en']) {
         const repo=new Repository({language,maxQueue:3});
-        let sqls=[],existing=false;
-        const conn={query:async sql=>{
-            sqls.push(sql);
+        let sqls=[],params=[],existing=false;
+        const conn={query:async (sql,args)=>{
+            sqls.push(sql);params.push(args);
             if(sql.startsWith(`SELECT page_id FROM pf_${language}_pages`))return [{page_id:10}];
             if(sql.startsWith(`SELECT page_id FROM pf_${language}_queue`))return existing?[{page_id:10}]:[];
             if(sql.startsWith('SELECT COUNT(*)'))return [{n:0}];
@@ -46,7 +46,8 @@ test('repository reads and writes the chosen wiki; delayed open never postpones 
         }};
         repo.transaction=fn=>fn(conn);
         assert.equal(await repo.enqueue(10,true),'queued');
-        assert.ok(sqls.some(sql=>sql.includes(`INSERT INTO pf_${language}_queue`)&&sql.includes('TIMESTAMPADD(HOUR,2,UTC_TIMESTAMP())')));
+        const insert=sqls.findIndex(sql=>sql.includes(`INSERT INTO pf_${language}_queue`)&&sql.includes('TIMESTAMPADD(HOUR,?,UTC_TIMESTAMP())'));
+        assert.ok(insert>=0);assert.deepEqual(params[insert],[10,loadConfig({}).deferredRecheckHours]);
         existing=true;sqls=[];
         assert.equal(await repo.enqueue(10,true),'queued');
         assert.ok(!sqls.some(sql=>sql.startsWith(`UPDATE pf_${language}_queue`)));

@@ -13,6 +13,7 @@ const { StringDecoder } = require('node:string_decoder');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { performance } = require('node:perf_hooks');
 const { createPageIdSeek } = require('./scan-cursor.cjs');
+const { emptySkipCounts } = require('./skip-details.cjs');
 
 class DumpError extends Error {
   constructor(code, message) {
@@ -333,7 +334,7 @@ function parsePages(xml, maxTextBytes) {
   fragment = fragment.replace(/<\/mediawiki>\s*$/, '');
   const pages = [];
   let minPageId = Infinity, maxPageId = 0, indexedCount = 0;
-  const skipped = { namespace: 0, redirect: 0, missingRevision: 0, missingText: 0, tooLarge: 0, nonWikitext: 0, invalidMetadata: 0 };
+  const skipped = emptySkipCounts();
   const stack = [];
   let current = null;
   let field = null;

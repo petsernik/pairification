@@ -9,6 +9,7 @@ const { discoverDump, readDump, resolvePinnedDump, manifestForStorage } = requir
 const { asResult } = require('./domain.cjs');
 const {rolloverCursor,checkpointAfterGroup}=require('./scan-cursor.cjs');
 const {createScanMetrics}=require('./scan-metrics.cjs');
+const {recordSkipped}=require('./skip-details.cjs');
 
 function log(event, details={}) { console.log(JSON.stringify({time:new Date().toISOString(),event,...details})); }
 function timestampMs(value) { return Date.parse(value.includes('T')?value:`${value.replace(' ','T')}Z`); }
@@ -197,7 +198,7 @@ async function scan(config, repository, {signal}={}) {
                 }
                 runBytes+=group.compressedBytes;
                 stats.compressedBytes+=group.compressedBytes;
-                stats.skipped+=Object.values(group.skipped).reduce((sum,n)=>sum+n,0);
+                recordSkipped(stats,group.skipped);
                 const readWait=runBytes*1000/config.readBytesPerSecond-(performance.now()-started);
                 if(readWait>0) await sleep(readWait,undefined,{signal});
                 checkpoint=checkpointAfterGroup(checkpoint,group);
