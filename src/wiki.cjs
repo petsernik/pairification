@@ -46,7 +46,7 @@ class WikiClient {
         this.nextAllowed=0; this.busy=false;
     }
 
-    async query(parameters,{maxBytes=16*1024*1024,apiUrl=this.config.wikiApi}={}) {
+    async query(parameters,{maxBytes=16*1024*1024,apiUrl=this.config.wikiApi,raw=false}={}) {
         if(this.busy) throw new WikiError('CONCURRENT_REQUEST','Only one MediaWiki request at a time');
         this.busy=true;
         try {
@@ -87,6 +87,7 @@ class WikiClient {
                 if(networkError) throw networkError;
                 if(!response.ok) throw new WikiError('HTTP_ERROR',`MediaWiki HTTP ${response.status}`);
                 if(body.error) throw new WikiError('API_ERROR',`MediaWiki API ${String(body.error.code).slice(0,80)}`);
+                if(raw) { if(!body.query || typeof body.query!=='object') throw new WikiError('BAD_RESPONSE','Missing query'); return body; }
                 if(!body.query || !Array.isArray(body.query.pages)) throw new WikiError('BAD_RESPONSE','Missing query.pages');
                 return body.query.pages;
             }

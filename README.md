@@ -3,7 +3,9 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.2.8** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.2.9** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+
+Version 0.2.9 adds verified wiki accounts, authenticated correction checks, an opt-in leaderboard and source line numbers. See [Accounts and correction credits](docs/ACCOUNTS.md).
 
 ```text
 GET https://pairification.toolforge.org/wikipedia/ru/randomPage
@@ -229,6 +231,6 @@ Queue entries overlap article states. `queueDetails.pending` counts queued pendi
 
 ### Skip reasons (JSON only)
 
-Version 0.2.8 adds `skippedDetails` to `/wikipedia/ru/stats.json` (also the JSON variant of `/stats` and the CLI `status ru`). The existing `latestScan.stats_json` and `skipped` total are retained. New checkpoints also store the breakdown in `stats_json.skippedDetails`. The seven parser reasons are mutually exclusive: `namespace` (outside namespace 0), `redirect`, `missingRevision`, `missingText`, `tooLarge`, `nonWikitext`, and `invalidMetadata`. The `unclassified` count covers old skips whose causes were not recorded (or any unknown future reason). All eight counts sum to `skipped`. Analyzer failures remain separate in `failed`. The projection is `null` if there is no pass or its skip counters are invalid. A zero reason count with positive `unclassified` does not establish that the reason never occurred in the previous scan. Counts refer to the current logical pass, including any replayed groups; they reset only when a normal new pass begins.
+The JSON statistics include `skippedDetails` to `/wikipedia/ru/stats.json` (also the JSON variant of `/stats` and the CLI `status ru`). The existing `latestScan.stats_json` and `skipped` total are retained. New checkpoints also store the breakdown in `stats_json.skippedDetails`. The seven parser reasons are mutually exclusive: `namespace` (outside namespace 0), `redirect`, `missingRevision`, `missingText`, `tooLarge`, `nonWikitext`, and `invalidMetadata`. The `unclassified` count covers old skips whose causes were not recorded (or any unknown future reason). All eight counts sum to `skipped`. Analyzer failures remain separate in `failed`. The projection is `null` if there is no pass or its skip counters are invalid. A zero reason count with positive `unclassified` does not establish that the reason never occurred in the previous scan. Counts refer to the current logical pass, including any replayed groups; they reset only when a normal new pass begins.
 
 The skip-reason counters require no schema migration, database reset, or rescan. When updating to this archive, run `init all` for the random-selection index as described above. Stop the old scanner before replacing the files, keep the same `.env`, database and dump files, and restart the web service. A running pass continues with its saved cursor and pinned engine; legacy skips become `unclassified`. A completed pass stays completed and the usual minimum interval and dump/analyzer checks still govern new passes. The historical breakdown cannot be recovered without rereading the old dump. The skip-reason breakdown is JSON-only. No extra dump read, database query, or MediaWiki request is needed.

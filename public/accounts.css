@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+.account-main{width:min(900px,calc(100% - 32px));margin:26px auto;flex:1;min-width:0}.account-panel{padding:clamp(18px,3vw,30px);display:block}.account-panel h1{margin-bottom:5px}.account-section-name{font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin-bottom:18px}.account-panel p{margin:12px 0;line-height:1.55}.account-panel form{display:grid;gap:11px;margin:20px 0}.account-panel label{font-size:14px;font-weight:650}.account-panel input:not([type=checkbox]),.account-panel textarea{width:100%;padding:11px 13px;background:var(--editor);border:1px solid var(--line);border-radius:8px;color:var(--text);font:inherit;box-sizing:border-box}.account-panel textarea{height:auto;resize:vertical;position:static}.account-panel input:focus,.account-panel textarea:focus{outline:2px solid var(--accent);outline-offset:1px}.account-panel .primary{justify-self:start;max-width:100%;width:auto}.account-panel .account-check{display:flex;align-items:flex-start;gap:9px;line-height:1.5}.account-check input{flex:none;margin-top:4px;accent-color:var(--accent)}.account-note{font-size:13px;color:var(--muted)}.account-rule{border-left:3px solid var(--accent);padding:8px 13px;background:var(--bg);font-size:14px;border-radius:5px}.account-step{border-top:1px solid var(--line);padding-top:16px;margin-top:20px}.secondary-button{background:var(--bg);color:var(--accent);border:1px solid var(--line)}.secondary-button:hover:not(:disabled){background:var(--line);color:var(--text)}.account-contact{font-size:13px;margin:10px 0}.account-identity{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}.account-status[hidden],.account-panel [hidden]{display:none!important}.leaderboard-summary{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}.leaderboard-summary div{padding:17px;background:var(--bg);border:1px solid var(--line);border-radius:10px;min-width:0}.leaderboard-summary span{display:block;font-size:13px;color:var(--muted)}.leaderboard-summary strong{display:block;margin-top:6px;font-size:clamp(22px,4vw,34px);font-variant-numeric:tabular-nums}.leaderboard-scroll{max-height:65vh;overflow:auto}.leaderboard-scroll table{border-collapse:collapse;width:100%;font-size:14px}.leaderboard-scroll th,.leaderboard-scroll td{padding:13px 9px;border-bottom:1px solid var(--line);text-align:left;overflow-wrap:anywhere}.leaderboard-scroll th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--muted)}.leaderboard-scroll th:last-child,.leaderboard-scroll td:last-child{text-align:right;font-variant-numeric:tabular-nums}.account-links{margin-top:5px}@media(max-width:520px){.leaderboard-summary{grid-template-columns:1fr}}
+
+.account-copy {
+    position: relative;
+    margin: 16px 0;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+}
+.account-copy-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    margin-bottom: 8px;
+}
+.account-panel .account-copy input,
+.account-panel .account-copy textarea {
+    font: 0.9375rem/1.6 ui-monospace, Consolas, monospace;
+}
+.copy-button {
+    display: inline-grid;
+    place-items: center;
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+.copy-button:hover { border-color: currentColor; }
+.copy-button > span { grid-area: 1 / 1; }
+.copy-button .copy-done,
+.copy-button[data-copied] .copy-default { visibility: hidden; }
+.copy-button[data-copied] .copy-done { visibility: visible; }
+.copy-button[data-copied] { color: var(--good); }
+.copy-feedback {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.copy-feedback[data-account-i18n="manualCopy"] {
+    position: static;
+    width: auto;
+    height: auto;
+    margin-top: 8px;
+    clip-path: none;
+    color: var(--text);
+    font-size: 0.875rem;
+}
+
+/* Keep the explicit-proof rule near the input; no floating notices. */
+.account-panel .account-diff-warning {
+    margin: 0 0 4px;
+    padding: 10px 13px;
+    border-left: 3px solid var(--warn, #c47a20);
+    background: var(--bg);
+    border-radius: 5px;
+    font-size: 13px;
+    line-height: 1.55;
+}
+.account-panel #article-hint { margin: 0; }
+
+.account-article-check h2 { font-size: clamp(19px, 2.2vw, 23px); margin: 0 0 12px; }

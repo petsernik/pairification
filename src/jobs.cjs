@@ -10,6 +10,7 @@ const { asResult } = require('./domain.cjs');
 const {rolloverCursor,checkpointAfterGroup}=require('./scan-cursor.cjs');
 const {createScanMetrics}=require('./scan-metrics.cjs');
 const {recordSkipped}=require('./skip-details.cjs');
+const {refreshEligible}=require('./accounts.cjs');
 
 function log(event, details={}) { console.log(JSON.stringify({time:new Date().toISOString(),event,...details})); }
 function timestampMs(value) { return Date.parse(value.includes('T')?value:`${value.replace(' ','T')}Z`); }
@@ -96,6 +97,8 @@ async function maintain(config, repository, {signal, immediateOnly=false}={}) {
                 if(['DAILY_BUDGET','RETRY_LATER'].includes(error.code) || summary.failed>=3) {stopped=true;break;}
             }
         }
+        // Do not spend interactive wakeups on roster refresh. Run after page work.
+        if(!immediateOnly && !stopped && !signal?.aborted && repository.config?.accountRight) await refreshEligible(config,repository,wiki,lease);
         await repository.setState('last_maintenance',{finishedAt:new Date().toISOString(),...summary});
         log(immediateOnly?'immediate_maintenance_finished':'maintenance_finished',summary);
         return immediateOnly?{...summary,more:!stopped && rows.length===config.recheckLimit}:summary;

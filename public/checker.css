@@ -24,3 +24,51 @@
 .launcher .random-filter-hint{margin:8px 0 0;font-size:12px}
 .launcher .recorded-issues{font-size:13px;margin:6px 0 12px}.recorded-issues strong{color:var(--text);font-variant-numeric:tabular-nums}
 @media(max-width:520px){.random-filter-controls{align-items:stretch}.random-filter-controls input[type=number]{width:100%}}
+
+/* Logical source line numbers. The invisible ruler uses the editor's font,
+   content width and wrapping, so wrapped lines do not get extra numbers. */
+.numbered-editor{--gutter-width:62px}.numbered-editor textarea{left:var(--gutter-width);width:calc(100% - var(--gutter-width))}.numbered-editor .highlight-layer{left:var(--gutter-width)}.line-numbers{position:absolute;top:0;left:0;width:var(--gutter-width);height:100%;overflow:hidden;pointer-events:none;user-select:none;border-right:1px solid var(--line);background:var(--bg);color:var(--muted);font:14px/1.65 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-variant-ligatures:none;letter-spacing:0;tab-size:4}.line-numbers #line-number-inner{position:relative;padding:17px 0;box-sizing:border-box;--line-text-width:100px}.line-number-row{position:relative;min-height:1.65em}.line-number-label,.line-number-virtual{position:absolute;left:0;width:calc(var(--gutter-width) - 8px);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.line-number-measure{display:block;margin-left:var(--gutter-width);width:var(--line-text-width);white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;color:transparent;visibility:hidden;min-height:1.65em}.line-numbers-virtual textarea,.line-numbers-virtual .mirror{white-space:pre;overflow-wrap:normal;word-break:normal}.account-links{margin-top:6px}@media(max-width:520px){.numbered-editor{--gutter-width:49px}}
+
+/* Shared edition selector and session controls. Keep all secrets out of markup. */
+.header-inner .version{margin-left:0;flex:none}
+.header-account{margin-left:auto;display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex-wrap:wrap;font-size:13px}
+.header-account select{font:650 13px/1.25 system-ui,sans-serif;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;max-width:100%;cursor:pointer}
+.header-account select:focus-visible{outline:3px solid #39b0b2;outline-offset:3px}
+.header-account-links{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}
+.header-account-links[hidden]{display:none!important}
+.header-account-links a,.header-account-links button{font:650 13px/1.35 system-ui,sans-serif;color:var(--accent);text-decoration:none;overflow-wrap:anywhere}
+.header-account-links a:hover,.header-account-links button:hover{text-decoration:underline;text-underline-offset:3px}
+.header-account-links button{background:none;border:0;padding:0;cursor:pointer}
+#header-profile{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:850px){.header-inner{flex-wrap:wrap}.header-inner .brand-link{flex:1;min-width:0}.header-account{order:3;width:100%;margin-left:0;justify-content:flex-start;border-top:1px solid var(--line);padding-top:8px}.header-account-links{flex:1}.header-account-links #header-profile{max-width:min(260px,55vw);white-space:normal}.header-inner .version{margin-left:auto}}
+@media(max-width:390px){.header-account{gap:8px}.header-account-links{gap:10px}.header-account-links a,.header-account-links button{font-size:12px}.header-account select{font-size:12px;padding:6px}}
+
+.section-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 20px;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 24px 4px;
+    font-size: 14px;
+    font-weight: 650;
+}
+.section-nav a {
+    padding: 6px 0;
+    text-decoration: none;
+}
+.section-nav a:hover,
+.section-nav a:focus-visible { text-decoration: underline; }
+.section-nav a[aria-current="page"] {
+    color: var(--text);
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 5px;
+}
+@media (max-width: 850px) {
+    .section-nav { padding-inline: 16px; }
+}
+@media (max-width: 520px) {
+    .section-nav { column-gap: 14px; font-size: 13px; }
+}

@@ -305,7 +305,7 @@ test('homepage offers AGPL or later and source links in HTML and preserves defau
   const {base,calls}=await serve(t);
   const source='https://github.com/petsernik/pairification';
   const json=await jsonRequest(base,'/');
-  assert.equal(json.body.version,'0.2.8');
+  assert.equal(json.body.version,'0.2.9');
   assert.equal(json.body.license,'AGPL-3.0-or-later');
   assert.equal(json.body.sourceUrl,source);
   assert.equal(json.headers.get('vary'),'Accept');
@@ -495,4 +495,38 @@ test('launcher language switch keeps the chosen threshold and submits the newly 
     handlers.click();assert.equal(uiField.value,'ru');assert.equal(numberField.value,'17');
     assert.equal(new URL(currentUrl).searchParams.get('issueCountAtLeast'),'8');assert.equal(new URL(currentUrl).searchParams.get('ui'),'ru');
     assert.equal(heading.textContent,i18n.messages.ru.randomHeading);assert.deepEqual(saved,['en','ru']);
+});
+
+
+test('maintainer contacts use one localized sidebar card at home and common footers elsewhere',async t=>{
+    const {base}=await serve(t);
+    const {messages}=require('../public/i18n.js');
+    for(const ui of ['en','ru']){
+        for(const path of ['/','/wikipedia/ru/randomPage','/wikipedia/ru/stats','/wikipedia/ru/register','/wikipedia/ru/login','/wikipedia/ru/account']){
+            const response=await fetch(base+path+'?ui='+ui,{headers:{Accept:'text/html'}});
+            const html=await response.text();
+            assert.equal(response.status,200,path);
+            const card=(path==='/'?html.match(/<section class="side-card contacts-card"[^>]*>.*?<\/section>/s):html.match(/<p class="footer-contacts">.*?<\/p>/s))?.[0];
+            assert.ok(card,path);
+            for(const key of ['contacts','contactEmail','contactTalk'])assert.ok(card.includes(`data-i18n="${key}">${messages[ui][key]}`));
+            for(const url of ['https://ru.wikipedia.org/wiki/Special:EmailUser/Petsernik','https://ru.wikipedia.org/wiki/User_talk:Petsernik']){
+                assert.ok(card.includes(`href="${url}" target="_blank" rel="noopener noreferrer"`));
+                assert.equal(html.split(url).length-1,1);
+            }
+            if(path==='/'){assert.match(html,/<span data-i18n="about">.*<section class="side-card contacts-card".*<\/aside>/s);}
+            else {
+                assert.match(html,/<footer class="footer[^"]*"><p><span data-i18n="license">.*?<\/p><p class="footer-contacts">.*?<\/p><\/footer>/s);
+                assert.ok(card.startsWith(`<p class="footer-contacts"><span data-i18n="contacts">${messages[ui].contacts}</span>: `));
+                assert.match(card,/<\/a> · <a /);
+                const notice=html.match(/<footer class="footer[^"]*"><p><span data-i18n="license">.*?<\/p>/s)?.[0];
+                assert.match(notice,/<\/a> · <a /);
+                assert.match(notice,/<\/a>\.<\/p>$/);
+                assert.match(card,/<\/a>\.<\/p>$/);
+                assert.doesNotMatch(card,/<h[1-6]\b/);
+            }
+        }
+    }
+    const {base:emptyBase}=await serve(t,{randomPage:async()=>null});
+    const html=await (await fetch(emptyBase+'/wikipedia/ru/randomPage?ui=ru',{headers:{Accept:'text/html'}})).text();
+    assert.match(html,/<footer class="footer"><p><span data-i18n="license">.*?<\/p><p class="footer-contacts">.*Special:EmailUser\/Petsernik.*<\/p><\/footer>/s);
 });

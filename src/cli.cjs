@@ -79,6 +79,24 @@ async function main() {
     case 'scan':
         await scan(config,repository,{signal:abort.signal});
         break;
+    case 'refresh-users': {
+        const {AccountService,refreshEligible}=require('./accounts.cjs');
+        const service=new AccountService(config,repository);
+        await service.withWiki((wiki,lease)=>refreshEligible(config,repository,wiki,lease));
+        console.log(JSON.stringify(await repository.state('eligible_users_sync')));
+        break;
+    }
+    case 'unban-user': {
+        // Local administrative access only. Re-registration requires a new proof.
+        const userId=Number(process.argv[4]);
+        if(!Number.isSafeInteger(userId)||userId<1)throw new Error('Usage: unban-user ru USER_ID');
+        const t=require('./accounts.cjs').tables(config.language);
+        await repository.transaction(async c=>{
+            await c.query(`UPDATE ${t.accounts} SET banned=0,warnings=0,token_hash=NULL,generation=generation+1,last_violation_page=NULL,last_violation_revision=NULL,last_violation_request=NULL,last_violation_at=NULL WHERE user_id=?`,[userId]);
+            await c.query(`DELETE FROM ${t.registration} WHERE user_id=?`,[userId]);
+        });
+        console.log('PAIRIFIER_ACCOUNT_RESET_OK');break;
+    }
     case 'status':
         console.log(JSON.stringify(await repository.status(),null,2));
         break;
@@ -91,7 +109,7 @@ async function main() {
         break;
     }
     default:
-        console.log('Usage: node src/cli.cjs init [ru|en|all]; maintain [ru|en|all|auto]; scan [ru|en|auto]; status|abandon-scan [ru|en]');
+        console.log('Usage: node src/cli.cjs init [ru|en|all]; maintain [ru|en|all|auto]; scan [ru|en|auto]; status|abandon-scan|refresh-users [ru|en]; unban-user [ru|en] USER_ID');
         if(process.argv[2] && !['--help','-h'].includes(process.argv[2])) process.exitCode=2;
     }
 }

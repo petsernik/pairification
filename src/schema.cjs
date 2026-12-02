@@ -42,6 +42,38 @@ return [
  stats_json TEXT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  finished_at DATETIME NULL, KEY scan_state(status, scan_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+// Public wiki identities, not passwords. Only hashes of bearer credentials are stored.
+`CREATE TABLE IF NOT EXISTS pf_${language}_eligible_users (
+ user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+ username VARCHAR(255) COLLATE utf8mb4_bin NOT NULL, UNIQUE KEY username_key(username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+`CREATE TABLE IF NOT EXISTS pf_${language}_accounts (
+ user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+ username VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
+ token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ generation INT UNSIGNED NOT NULL DEFAULT 1,
+ visible TINYINT NOT NULL DEFAULT 0, warnings TINYINT UNSIGNED NOT NULL DEFAULT 0,
+ banned TINYINT NOT NULL DEFAULT 0, last_violation_page BIGINT UNSIGNED NULL,
+ last_violation_revision BIGINT UNSIGNED NULL, last_violation_request CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL, last_violation_at DATETIME NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY token_key(token_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+`CREATE TABLE IF NOT EXISTS pf_${language}_registration (
+ secret_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+ user_id BIGINT UNSIGNED NOT NULL, username VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
+ phrase VARCHAR(255) NOT NULL, generation INT UNSIGNED NOT NULL,
+ created_at DATETIME NOT NULL, expires_at DATETIME NOT NULL,
+ KEY expires_key(expires_at), KEY user_key(user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+`CREATE TABLE IF NOT EXISTS pf_${language}_credits (
+ page_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, user_id BIGINT UNSIGNED NULL,
+ revision_id BIGINT UNSIGNED NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ KEY credit_user(user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+`ALTER TABLE ${t.pages} ADD INDEX IF NOT EXISTS account_title(title)`,
+// Idempotent: old resolved articles have unknown authorship.
+`INSERT IGNORE INTO pf_${language}_credits(page_id,user_id,revision_id)
+ SELECT page_id,NULL,page_revision_id FROM ${t.pages} WHERE status='resolved'`,
 `CREATE TABLE IF NOT EXISTS pf_leases (
  lease_name VARCHAR(64) NOT NULL PRIMARY KEY, owner CHAR(36) NOT NULL,
  expires_at DATETIME NOT NULL

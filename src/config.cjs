@@ -40,6 +40,9 @@ function loadConfig(env = process.env, language = 'ru') {
         publicUrl: publicUrl.origin,
         secret: env.PAIRIFIER_API_SECRET || '',
         language, languages, wikiDatabase: wiki.database,
+        // enwiki does not use FlaggedRevs; its analogous explicit right is opt-in.
+        accountRight: language === 'ru' ? 'autoreview' : (env.PAIRIFIER_ACCOUNT_RIGHT_EN === 'autopatrol' ? 'autopatrol' : null),
+        accountRefreshDays: 7,
         wikiApi: `${wiki.origin}/w/api.php`,
         scriptApi: 'https://meta.wikimedia.org/w/api.php',
         scriptTitle: 'User:Petsernik/pairifier.js',

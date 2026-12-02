@@ -61,6 +61,20 @@ test('real MariaDB: transactions, monotonic results, generation fencing and budg
         assert.equal(actual.origin, 'live');
     });
 
+    await t.test('credits preserve anonymity, never duplicate an article, and survive initialization', async () => {
+        const getCredit = pageId => repo.connection(async c => (await c.query('SELECT user_id, revision_id FROM pf_ru_credits WHERE page_id=?', [pageId]))[0]);
+        assert.deepEqual({...await getCredit(10)}, {user_id:null, revision_id:110});
+        await save(result(707,7070), result(708,7080));
+        await save({...result(707,7071,1,'resolved','live'),creditedUserId:7},result(708,7081,1,'unavailable','live'));
+        assert.equal((await getCredit(707)).user_id,7);
+        assert.equal(await getCredit(708),undefined);
+        await save(result(707,7072));
+        await save({...result(707,7073,1,'resolved','live'),creditedUserId:8});
+        await repo.initialize();
+        assert.equal((await getCredit(707)).user_id,7);
+        assert.equal((await getCredit(707)).revision_id,7071);
+    });
+
     await t.test('same text with a newer analyzer may find a new issue; older analyzer cannot overwrite it', async () => {
         await save(result(10, 110, 2));
         assert.equal((await row(10)).status, 'pending');

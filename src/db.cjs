@@ -173,11 +173,15 @@ class Repository {
         const oldRows = await c.query(`SELECT * FROM ${this.tables.pages} WHERE page_id IN (${keys.map(() => '?').join(',')}) ORDER BY page_id FOR UPDATE`, keys);
         const previous = new Map(oldRows.map(r => [Number(r.page_id), r]));
         const inserts = [];
+        const credits = [];
         for (const item of sorted) {
             const old = previous.get(item.pageId);
             // Store candidates and their later tombstones, not millions of clean pages.
             if (!old && item.status !== 'pending') continue;
             if (!shouldAccept(old, item)) continue;
+            if (old?.status === 'pending' && item.status === 'resolved') {
+                credits.push([item.pageId,item.creditedUserId ?? null,item.pageRevisionId]);
+            }
             inserts.push([
                 item.pageId, item.title, item.pageRevisionId, item.engineRevisionId,
                 item.status, item.issueCount, json(item.lines || []), item.origin,
@@ -193,6 +197,9 @@ class Repository {
                 issue_lines=VALUES(issue_lines),origin=VALUES(origin),checked_at=VALUES(checked_at),
                 live_checked_at=COALESCE(VALUES(live_checked_at),live_checked_at)`, inserts);
         }
+        // Same transaction as the accepted transition; one lifetime credit per article.
+        // A dump or unauthenticated recheck cannot name a fixer.
+        for (const credit of credits) await c.query(`INSERT IGNORE INTO pf_${this.config.language || 'ru'}_credits(page_id,user_id,revision_id) VALUES (?,?,?)`,credit);
     }
 
     async liveResult(result, lease, queueGeneration = 0) {
