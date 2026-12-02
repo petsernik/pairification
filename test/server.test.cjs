@@ -305,7 +305,7 @@ test('homepage offers AGPL or later and source links in HTML and preserves defau
   const {base,calls}=await serve(t);
   const source='https://github.com/petsernik/pairification';
   const json=await jsonRequest(base,'/');
-  assert.equal(json.body.version,'0.2.9');
+  assert.equal(json.body.version,'0.3.0');
   assert.equal(json.body.license,'AGPL-3.0-or-later');
   assert.equal(json.body.sourceUrl,source);
   assert.equal(json.headers.get('vary'),'Accept');

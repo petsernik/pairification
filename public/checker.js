@@ -6,19 +6,26 @@
     const mirror=document.getElementById('highlight-mirror');
     const button=document.getElementById('check-text');
     const green=document.getElementById('green-pairs');
+    const live=document.getElementById('live-check');
+    const delay=document.getElementById('live-delay');
     const status=document.getElementById('check-status');
     const engine=document.getElementById('engine-info');
     const revisionLink=document.getElementById('engine-revision');
     const scriptDescription=document.getElementById('script-description');
     const size=document.getElementById('text-size');
+    const draftWarning=document.getElementById('draft-warning');
+    // These keys belong to the tab, even when account preferences move between stores.
+    const draftKey='pairification.draft', viewKey='pairification.draftView';
+    let savedDraft=null, draftTimer=null, draftSaveFailed=false;
     const limit=Number(input.dataset.maxBytes);
-    let worker=null, timer=null, generation=0, paintGeneration=0, activated=false;
+    let worker=null, timer=null, liveTimer=null, generation=0, paintGeneration=0, activated=false;
     let inflight=null, queued=null, cacheRevision=null, rendered=[];
     let previousText='', blocks=[], nextId=0, editHint=null, unchecked=0;
     const {split,remap}=globalThis.pairificationParagraphs;
     const classes=['','pf-context','pf-near','pf-error','pf-marker','pf-matched'];
     const encoder=new TextEncoder();
     const {messages,normalize}=globalThis.pairificationI18n;
+    const preferences=globalThis.pairificationAccountSession;
     let ui=normalize(document.documentElement.lang), t=messages[ui];
     let statusKey='idle', statusKind='idle', result=null, metadata=null;
     const languageButtons=[...document.querySelectorAll('[data-language]')];
@@ -27,7 +34,8 @@
         if(statusKey==='result' && result){
             const markers=result.markerCount?` · ${t.markers}: ${format(result.markerCount)}`:'';
             status.textContent=(result.balanced?t.clean:`${t.issues}: ${format(result.issueCount)}`)+markers+'.';
-        }else if(statusKey==='dirty')status.textContent=`${t.unchecked}: ${format(unchecked)}. ${t.checkAgain}`;
+        }else if(statusKey==='dirty')status.textContent=`${t.unchecked}: ${format(unchecked)}. ${live.checked?t.liveWaiting:t.checkAgain}`;
+        else if(statusKey==='idle' && live.checked)status.textContent=input.value.length?t.liveWaiting:t.liveIdle;
         else status.textContent=t[statusKey] || t.CHECK_FAILED;
         status.dataset.state=statusKind;
     }
@@ -47,12 +55,69 @@
         button.textContent=button.hasAttribute('aria-busy')?t.checking:t.check;
         renderStatus();renderEngine();updateSize();syncSize();
         if(save){
-            // Persist only the language preference, never the user's text.
             try{globalThis.pairificationI18n.saveLanguage(ui);}catch{}
             try{const url=new URL(location.href);url.searchParams.set('ui',ui);history.replaceState(null,'',url);}catch{}
         }
     }
     function syncScroll(){layer.scrollTop=input.scrollTop;layer.scrollLeft=input.scrollLeft;}
+    function saveDraft(){
+        clearTimeout(draftTimer);draftTimer=null;
+        const text=input.value;
+        try{
+            if(text){
+                if(text!==savedDraft){
+                    sessionStorage.setItem(draftKey,text);
+                    savedDraft=text;
+                }
+                // Moving the caret or scrolling only writes this small record.
+                sessionStorage.setItem(viewKey,JSON.stringify({
+                    start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection,
+                    top:input.scrollTop,left:input.scrollLeft
+                }));
+            }else{
+                sessionStorage.removeItem(draftKey);
+                savedDraft=null;
+                sessionStorage.removeItem(viewKey);
+            }
+            draftSaveFailed=false;
+        }catch{draftSaveFailed=true;}
+        draftWarning.hidden=!draftSaveFailed;
+    }
+    function restoreDraft(fromCache=false){
+        let text,view;
+        try{
+            text=sessionStorage.getItem(draftKey);
+            view=sessionStorage.getItem(viewKey);
+        }catch{return;}
+        // Keep an unsaved in-memory edit if the tab could not write it before leaving.
+        if(fromCache && draftSaveFailed && text===savedDraft)return;
+        savedDraft=text;
+        if(!fromCache && input.value && input.value!==text)return;
+        if(input.value!==(text??'')){
+            input.value=text??'';
+            if(fromCache)input.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+        if(!text || !view)return;
+        try{view=JSON.parse(view);}catch{return;}
+        if(!view || typeof view!=='object')return;
+        if(Number.isInteger(view.start) && Number.isInteger(view.end)){
+            input.setSelectionRange(view.start,view.end,view.direction==='backward'?'backward':view.direction==='forward'?'forward':'none');
+        }
+        function restoreScroll(){
+            if(Number.isFinite(view.top))input.scrollTop=view.top;
+            if(Number.isFinite(view.left))input.scrollLeft=view.left;
+            syncScroll();
+        }
+        restoreScroll();
+        // The line-number gutter switches long documents to unwrapped text after
+        // initialisation. Retry clamped offsets after layout, unless the user moved.
+        const top=input.scrollTop,left=input.scrollLeft;
+        if((top!==view.top || left!==view.left) && typeof requestAnimationFrame==='function'){
+            requestAnimationFrame(()=>{
+                if(input.value===text && input.scrollTop===top && input.scrollLeft===left)restoreScroll();
+            });
+        }
+    }
     function syncSize(){layer.style.width=`${input.clientWidth}px`;layer.style.height=`${input.clientHeight}px`;syncScroll();}
     function setStatus(key,kind='idle'){statusKey=key;statusKind=kind;renderStatus();}
     function bytes(){return encoder.encode(input.value).length;}
@@ -63,7 +128,7 @@
     }
     function hideHighlights(){++paintGeneration;mirror.replaceChildren();layer.hidden=true;rendered=[];}
     // Keep occurrence identity and checked state separate from the rendered DOM.
-    // Only an explicit check can assign a result to an unchecked paragraph.
+    // Only a completed check can assign a result to an unchecked paragraph.
     function updateBlocks(text,hint){
         blocks=remap(previousText,text,blocks,hint).map(p=>p.id===undefined?{...p,id:++nextId}:p);
         previousText=text;
@@ -113,6 +178,7 @@
         editHint={before:input.value,start:input.selectionStart,end:input.selectionEnd,type:event.inputType};
     });
     function changed(){
+        cancelLiveCheck();
         ++generation;queued=null;
         const count=updateSize(),text=input.value;
         const hint=editHint?.before===previousText?editHint:null;editHint=null;
@@ -120,14 +186,26 @@
         if(count>limit){blocks=[];previousText='';hideHighlights();setStatus('TEXT_TOO_LARGE','error');return;}
         updateBlocks(text,hint);
         if(!text.length){blocks=[];hideHighlights();setStatus('idle');return;}
-        if(!activated){setStatus('idle');return;}
-        // No worker request, no debounce, no recoloring of dirty paragraphs.
-        // Invalidate even if the user later restores the old text.
-        void paint(text,blocks);showResult();
+        if(activated){void paint(text,blocks);showResult();}
+        else setStatus('idle');
+        scheduleLiveCheck();
     }
-    input.addEventListener('input',changed);
+    input.addEventListener('input',()=>{
+        clearTimeout(draftTimer);
+        if(input.value)draftTimer=setTimeout(saveDraft,200);
+        else saveDraft();
+        changed();
+    });
+    window.addEventListener('pagehide',saveDraft);
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveDraft();});
     input.addEventListener('scroll',syncScroll,{passive:true});
-    green.addEventListener('change',()=>{if(activated && input.value.length && bytes()<=limit)void paint(input.value,blocks);});
+    function paintCurrentPairs(){
+        if(activated && input.value.length && bytes()<=limit)void paint(input.value,blocks);
+    }
+    green.addEventListener('change',()=>{
+        preferences.writePreference('green',String(green.checked));
+        paintCurrentPairs();
+    });
     if(typeof ResizeObserver==='function') new ResizeObserver(syncSize).observe(input);
     window.addEventListener('resize',syncSize);
     function destroyWorker(){if(worker)worker.terminate();worker=null;clearTimeout(timer);timer=null;inflight=null;}
@@ -140,8 +218,7 @@
         if(job.serial!==generation)return;
         if(!data?.ok){failed(job,data?.error);return;}
         try{
-            // Only results for the current explicit request can color text.
-            // Both display modes are returned, so the checkbox never checks it.
+            // Both display modes are returned, so toggling green pairs needs no check.
             const same=cacheRevision===data.metadata.revisionId;
             const parts=split(job.text);
             if(!Array.isArray(data.paragraphs)||parts.length!==data.paragraphs.length)throw new Error('INVALID_REPORT');
@@ -184,19 +261,87 @@
             worker.postMessage({text:job.text,green:job.green});
         }catch{failed(job,'CHECK_FAILED');}
     }
-    function enqueue(serial){
-        if(serial!==generation||!input.value.length||updateSize()>limit)return;
-        queued={serial,text:input.value,green:green.checked};dispatch();
-    }
-    function check(){
+    function check(automatic=false){
+        cancelLiveCheck();
         const serial=++generation;queued=null;
         if(!input.value.length||updateSize()>limit)return;
         updateBlocks(input.value,null);
         activated=true;busy(true);setStatus('busy','busy');
-        enqueue(serial);
+        queued={serial,text:input.value,green:green.checked,automatic};dispatch();
     }
-    button.addEventListener('click',check);
+    function cancelLiveCheck(){
+        clearTimeout(liveTimer);liveTimer=null;
+    }
+    function delayMs(){
+        const value=Number(delay.value);
+        return delay.value!=='' && Number.isFinite(value)?Math.max(0,Math.round(value)):Number(delay.defaultValue);
+    }
+    function waitForCheck(remaining){
+        // Browser timers accept at most a signed 32-bit delay per call.
+        const interval=Math.min(remaining,2147483647);
+        liveTimer=setTimeout(()=>{
+            if(remaining>interval)waitForCheck(remaining-interval);
+            else check(true);
+        },interval);
+    }
+    function scheduleLiveCheck(){
+        if(!live.checked || button.disabled || statusKey==='result' ||
+            queued?.serial===generation || inflight?.serial===generation)return;
+        waitForCheck(delayMs());
+    }
+    function applyLiveMode(){
+        cancelLiveCheck();
+        delay.disabled=!live.checked;
+        if(live.checked){
+            scheduleLiveCheck();
+        }else{
+            if(queued?.automatic || (inflight?.automatic && inflight.serial===generation))changed();
+        }
+        renderStatus();
+    }
+    live.addEventListener('change',()=>{
+        preferences.writePreference('live',String(live.checked));
+        applyLiveMode();
+    });
+    delay.addEventListener('input',()=>{
+        const ms=Number(delay.value);
+        if(delay.value!=='' && Number.isInteger(ms) && ms>=0)preferences.writePreference('delay',String(ms));
+        if(liveTimer!==null){cancelLiveCheck();scheduleLiveCheck();}
+    });
+    delay.addEventListener('change',()=>{
+        delay.value=String(delayMs());
+        preferences.writePreference('delay',delay.value);
+    });
+    function restorePreferences(){
+        const showGreen=preferences.readPreference('green')!=='false';
+        const auto=preferences.readPreference('live')==='true';
+        const savedDelay=preferences.readPreference('delay'),ms=Number(savedDelay);
+        const wait=savedDelay?.trim() && Number.isInteger(ms) && ms>=0?String(ms):delay.defaultValue;
+        if(green.checked!==showGreen){
+            green.checked=showGreen;
+            paintCurrentPairs();
+        }
+        delay.disabled=!auto;
+        if(live.checked!==auto || delay.value!==wait){
+            live.checked=auto;delay.value=wait;
+            applyLiveMode();
+        }
+    }
+    button.addEventListener('click',()=>check());
     for(const b of languageButtons)b.addEventListener('click',()=>setLanguage(b.dataset.language,true));
     const explicit=new URLSearchParams(location.search).get('ui');
+    restoreDraft();
     setLanguage(explicit==='ru'||explicit==='en'?explicit:globalThis.pairificationI18n.loadLanguage()||ui);
+    restorePreferences();
+    if(input.value)changed();
+    window.addEventListener('pageshow',event=>{
+        // History traversal can also recreate the document and restore native
+        // textarea state from an older visit, without using the back/forward cache.
+        const navigation=globalThis.performance?.getEntriesByType?.('navigation')?.[0];
+        const fromHistory=event.persisted || navigation?.type==='back_forward';
+        if(fromHistory)restoreDraft(true);
+        restorePreferences();
+        if(input.value!==previousText)changed();
+    });
+    window.addEventListener('storage',restorePreferences);
 })();

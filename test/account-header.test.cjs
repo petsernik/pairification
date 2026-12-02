@@ -17,7 +17,7 @@ function browser({route='',language='',stored={},saved=new Map(),blocked=false,u
     if(route)nodes['section-nav']={...node(),dataset:{wiki:language,route},querySelectorAll:()=>sectionLinks};
     Object.assign(nodes['header-wiki'],{options:options.map(value=>({value})),value:language||options[0]});
     const document={readyState:'complete',body:{dataset:{accountRoute:route,languageSection:language}},documentElement:{lang:ui},getElementById:id=>nodes[id]};
-    const context=vm.createContext({document,sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)},localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>{if(blocked)throw Error('storage blocked');saved.set(k,String(v));},removeItem:k=>{if(blocked)throw Error('storage blocked');saved.delete(k);}},location:{assign:url=>redirects.push(url)},addEventListener:(name,handler)=>events[name]=handler,MutationObserver:class{constructor(fn){observer=fn;}observe(){}}});
+    const context=vm.createContext({document,sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)},localStorage:{get length(){return saved.size;},key:i=>Array.from(saved.keys())[i]??null,getItem:k=>saved.get(k)??null,setItem:(k,v)=>{if(blocked)throw Error('storage blocked');saved.set(k,String(v));},removeItem:k=>{if(blocked)throw Error('storage blocked');saved.delete(k);}},location:{assign:url=>redirects.push(url)},addEventListener:(name,handler)=>events[name]=handler,MutationObserver:class{constructor(fn){observer=fn;}observe(){}}});
     vm.runInContext(source,context);
     return {context,api:context.pairificationAccountSession,storage,saved,nodes,sectionLinks,redirects,notifyStorage(){events.storage();},changeWiki(wiki){nodes['header-wiki'].value=wiki;nodes['header-wiki'].handlers.change();},changeLanguage(lang){document.documentElement.lang=lang;observer();},logout(){nodes['header-logout'].handlers.click();}};
 }
@@ -126,6 +126,93 @@ test('revocation of an independent temporary session preserves a different remem
     const a='a'.repeat(64),b='b'.repeat(64),old=browser();old.api.save('ru',a,'Editor A');
     const next=browser({saved:old.saved});next.api.save('ru',b,'Editor B');next.api.setPersistent('ru',b,true);
     assert.equal(old.api.clear('ru',a),true);assert.equal(next.api.token('ru'),b);assert.equal(old.api.token('ru'),b);
+});
+test('editor preferences, language and wiki migrate both ways, including false and zero',()=>{
+    const b=browser(),{api,storage,saved}=b;
+    const fields={green:'false',live:'true',delay:'0',uiLanguage:'ru'};
+    for(const [name,value] of Object.entries(fields))assert.equal(api.writePreference(name,value),true);
+    b.changeWiki('en');api.save('ru','A','Editor');api.save('en','B','Peer');
+    storage.set('foreign.tab','keep');saved.set('foreign.local','keep');
+    const temporaryReload=browser({stored:Object.fromEntries(storage),saved});
+    assert.equal(temporaryReload.api.readPreference('delay'),'0');
+    assert.equal(browser({saved}).api.readPreference('delay'),null);
+    assert.equal(api.setPersistent('ru','A',true),true);
+    const next=browser({saved});
+    assert.equal(next.nodes['header-wiki'].value,'en');
+    for(const [name,value] of Object.entries(fields)){
+        assert.equal(storage.has('pairification.'+name),false);
+        assert.equal(next.api.readPreference(name),value);
+    }
+    assert.equal(storage.has('pairification-account-wiki'),false);
+    assert.equal(next.api.token('en'),null);
+    assert.equal(next.api.writePreference('live','false'),true);
+    assert.equal(api.readPreference('live'),'false');
+    assert.equal(api.setPersistent('ru','A',false),true);
+    for(const [name,value] of Object.entries({...fields,live:'false'}))assert.equal(storage.get('pairification.'+name),value);
+    assert.deepEqual([...saved],[['foreign.local','keep']]);
+    assert.equal(storage.get('foreign.tab'),'keep');
+    assert.equal(storage.get('pairification-account-wiki'),'en');
+    assert.equal(api.token('ru'),'A');assert.equal(api.token('en'),'B');
+    assert.equal(browser({saved}).api.readPreference('live'),null);
+});
+test('UI settings stay shared until the last remembered edition logs out or a fresh sign-in replaces it',()=>{
+    for(const replace of [false,true]){
+        const b=browser();b.api.save('ru','A','Editor');b.api.save('en','B','Other');
+        b.api.writePreference('delay','17');b.api.setPersistent('ru','A',true);b.api.setPersistent('en','B',true);
+        const next=browser({saved:b.saved,stored:{'pairification.delay':'800'}});
+        assert.equal(next.api.readPreference('delay'),'17');
+        assert.equal(next.api.setPersistent('ru','A',false),true);assert.equal(b.saved.get('pairification.delay'),'17');
+        if(replace)assert.equal(next.api.save('en','C','New editor'),true);
+        else assert.equal(next.api.clear('en','B'),true);
+        assert.equal(next.api.token('ru'),'A');
+        assert.equal(next.api.token('en'),replace?'C':null);
+        assert.equal(next.storage.get('pairification.delay'),'17');
+        assert.equal(b.saved.size,0);
+    }
+});
+test('legacy local language moves on initialisation, including visits with no language read',()=>{
+    const saved=new Map([['pairification.uiLanguage','ru'],['foreign.local','keep']]);
+    const b=browser({saved});
+    assert.deepEqual([...saved],[['foreign.local','keep']]);
+    assert.equal(b.storage.get('pairification.uiLanguage'),'ru');
+    saved.set('pairification.uiLanguage','en');
+    const next=browser({stored:Object.fromEntries(b.storage),saved});
+    assert.equal(next.api.readPreference('uiLanguage'),'ru');
+    assert.equal(next.saved.has('pairification.uiLanguage'),false);
+});
+test('upgrading a remembered login keeps the selected edition and respects existing shared preferences',()=>{
+    const saved=new Map([['pairification-account-persistent-ru',JSON.stringify({token:'A',username:'Editor'})],['pairification.uiLanguage','en'],['pairification.delay','0']]);
+    const b=browser({saved,stored:{'pairification-account-wiki':'en','pairification.uiLanguage':'ru','pairification.delay':'700','pairification.live':'true'}});
+    assert.equal(b.nodes['header-wiki'].value,'en');
+    assert.equal(b.api.readPreference('uiLanguage'),'en');assert.equal(b.api.readPreference('delay'),'0');
+    assert.equal(b.api.readPreference('live'),null);assert.equal(b.storage.size,0);
+    assert.equal(browser({saved}).nodes['header-wiki'].value,'en');
+});
+test('sign-out still removes the last remembered login if tab storage cannot hold all settings',()=>{
+    const b=browser();b.api.save('ru','A','Editor');b.api.writePreference('green','false');b.api.writePreference('delay','0');
+    b.api.setPersistent('ru','A',true);b.saved.set('foreign','keep');
+    const temporary=b.context.sessionStorage,originalSet=temporary.setItem;
+    temporary.setItem=(k,v)=>{if(k==='pairification.delay')throw Error('full');originalSet(k,v);};
+    assert.equal(b.api.clear('ru','A'),true);
+    assert.equal(b.api.token('ru'),null);assert.equal(b.storage.get('pairification.green'),'false');
+    assert.equal(b.storage.has('pairification.delay'),false);
+    assert.deepEqual([...b.saved],[['foreign','keep']]);
+});
+test('partial settings migration failures restore both previous stores and the account mode',()=>{
+    const b=browser();b.api.save('ru','A','Editor');b.api.writePreference('green','false');b.api.writePreference('delay','0');
+    const selected=()=>[...b.storage].sort();
+    const before=selected(),local=b.context.localStorage;
+    const originalSet=local.setItem;
+    local.setItem=(k,v)=>{if(k==='pairification.delay')throw Error('quota');originalSet(k,v);};
+    assert.equal(b.api.setPersistent('ru','A',true),false);
+    assert.equal(b.api.isPersistent('ru'),false);assert.equal(b.saved.size,0);assert.deepEqual(selected(),before);
+    local.setItem=originalSet;b.api.setPersistent('ru','A',true);
+    const persisted=[...b.saved].sort(),originalRemove=local.removeItem;
+    local.removeItem=k=>{if(k==='pairification.delay')throw Error('blocked');originalRemove(k);};
+    assert.equal(b.api.setPersistent('ru','A',false),false);
+    assert.equal(b.api.isPersistent('ru'),true);assert.equal(b.storage.size,0);assert.deepEqual([...b.saved].sort(),persisted);
+    local.removeItem=originalRemove;
+    assert.equal(b.api.setPersistent('ru','A',false),true);assert.deepEqual(selected(),before);
 });
 test('the account checkbox takes effect immediately without a server request and reports storage failures',async()=>{
     for(const blocked of [false,true]){

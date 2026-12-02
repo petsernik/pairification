@@ -6,17 +6,92 @@
     // UI-only; the server validates credentials for every protected operation.
     const tokenKey=language=>`pairification-account-token-${language}`;
     const nameKey=language=>`pairification-account-name-${language}`;
-    const persistentKey=language=>`pairification-account-persistent-${language}`;
-    const wikiKey='pairification-account-wiki';
-    const read=(key,area='sessionStorage')=>{try{return root[area].getItem(key);}catch{return null;}};
-    const write=(key,value,area='sessionStorage')=>{try{root[area].setItem(key,value);return true;}catch{return false;}};
-    const remove=(key,area='sessionStorage')=>{try{root[area].removeItem(key);return true;}catch{return false;}};
-    const local='localStorage';
+    const persistentPrefix='pairification-account-persistent-';
+    const persistentKey=language=>persistentPrefix+language;
+    const preferenceKeys={
+        green:'pairification.green',live:'pairification.live',delay:'pairification.delay',
+        uiLanguage:'pairification.uiLanguage',wiki:'pairification-account-wiki'
+    };
+    const tab='sessionStorage',local='localStorage';
+    const read=(key,area=tab)=>{try{return root[area].getItem(key);}catch{return null;}};
+    const write=(key,value,area=tab)=>{try{root[area].setItem(key,value);return true;}catch{return false;}};
+    const remove=(key,area)=>{try{root[area].removeItem(key);return true;}catch{return false;}};
     let repaint=()=>{};
     function persistent(language){
         try{const value=JSON.parse(read(persistentKey(language),local));
             return value&&typeof value.token==='string'&&value.token?{token:value.token,username:typeof value.username==='string'?value.username:''}:null;
         }catch{return null;}
+    }
+    // Only UI preferences are shared across editions. Credentials never move
+    // as a side effect of enabling persistence for another edition.
+    function anyRemembered(except){
+        try{
+            const storage=root[local];
+            for(let i=0;i<storage.length;i++){
+                const key=storage.key(i);
+                if(!key?.startsWith(persistentPrefix))continue;
+                const language=key.slice(persistentPrefix.length);
+                if(language!==except && persistent(language))return true;
+            }
+        }catch{}
+        return false;
+    }
+    function preferenceArea(){return anyRemembered()?local:tab;}
+    function readPreference(name){
+        return Object.hasOwn(preferenceKeys,name)?read(preferenceKeys[name],preferenceArea()):null;
+    }
+    function writePreference(name,value){
+        return Object.hasOwn(preferenceKeys,name) && typeof value==='string' && write(preferenceKeys[name],value,preferenceArea());
+    }
+    // Web Storage has no transactions. Save all destination values first,
+    // then remove old entries. Restore previous values if an operation fails.
+    function applyChanges(changes){
+        const undo=[];
+        try{
+            const writes=changes.filter(([, ,value])=>value!==null);
+            const removals=changes.filter(([, ,value])=>value===null);
+            for(const [area,key,value] of writes.concat(removals)){
+                const storage=root[area],previous=storage.getItem(key);
+                if(previous===value)continue;
+                if(value===null)storage.removeItem(key);else storage.setItem(key,value);
+                undo.push([storage,key,previous,value]);
+            }
+            return true;
+        }catch{
+            for(const [storage,key,previous,assigned] of undo.reverse()){
+                try{
+                    if(storage.getItem(key)!==assigned)continue;
+                    if(previous===null)storage.removeItem(key);else storage.setItem(key,previous);
+                }catch{}
+            }
+            return false;
+        }
+    }
+    function preferenceMove(from,to,keepDestination=false){
+        const changes=[];
+        for(const key of Object.values(preferenceKeys)){
+            const value=read(key,from);
+            if(!keepDestination || read(key,to)===null)changes.push([to,key,value]);
+            if(value!==null)changes.push([from,key,null]);
+        }
+        return changes;
+    }
+    function recoverPreferences(){
+        if(!anyRemembered()){
+            // Earlier versions always kept the interface language in local storage.
+            applyChanges(preferenceMove(local,tab,true));
+        }else{
+            // The old header kept the wiki in this tab, even for remembered logins.
+            // Other tabs' private settings must not overwrite shared preferences.
+            const wiki=preferenceKeys.wiki,oldWiki=read(wiki,tab);
+            const changes=[];
+            if(oldWiki!==null && read(wiki,local)===null)changes.push([local,wiki,oldWiki]);
+            for(const key of Object.values(preferenceKeys))if(read(key,tab)!==null)changes.push([tab,key,null]);
+            applyChanges(changes);
+        }
+    }
+    function lastRemembered(language){
+        return Boolean(persistent(language)) && !anyRemembered(language);
     }
     function active(language){
         const credential=read(tokenKey(language));
@@ -37,47 +112,59 @@
     }
     function save(language,credential,username){
         if(typeof credential!=='string'||!credential)return false;
-        if(!write(tokenKey(language),credential))return false;
-        remove(nameKey(language));
-        // A fresh login is always temporary until the user explicitly opts in.
-        if(persistent(language)&&!remove(persistentKey(language),local)){
-            remove(tokenKey(language));repaint();return false;
+        const changes=[[tab,tokenKey(language),credential],[tab,nameKey(language),typeof username==='string'&&username?username:null]];
+        // A fresh login is temporary, even if it replaces a remembered token.
+        if(persistent(language)){
+            if(lastRemembered(language))changes.push(...preferenceMove(local,tab));
+            changes.push([local,persistentKey(language),null]);
         }
-        remember(language,credential,username);return true;
+        if(!applyChanges(changes))return false;
+        repaint();return true;
     }
     function setPersistent(language,credential,enabled){
         const current=active(language);
         if(!credential||current?.token!==credential)return false;
         if(current.persistent===Boolean(enabled))return true;
+        const changes=[];
         if(enabled){
-            const previous=persistent(language);
-            if(!writePersistent(language,current))return false;
-            if(!remove(tokenKey(language))){
-                if(previous)writePersistent(language,previous);else remove(persistentKey(language),local);
-                return false;
-            }
-            remove(nameKey(language));
+            changes.push([local,persistentKey(language),JSON.stringify({token:credential,username:current.username})]);
+            if(!anyRemembered())changes.push(...preferenceMove(tab,local));
+            changes.push([tab,tokenKey(language),null],[tab,nameKey(language),null]);
         }else{
-            if(!write(tokenKey(language),credential))return false;
-            remove(nameKey(language));if(current.username)write(nameKey(language),current.username);
-            if(!remove(persistentKey(language),local)){
-                remove(tokenKey(language));remove(nameKey(language));return false;
-            }
+            changes.push([tab,tokenKey(language),credential],[tab,nameKey(language),current.username||null]);
+            if(lastRemembered(language))changes.push(...preferenceMove(local,tab));
+            changes.push([local,persistentKey(language),null]);
         }
+        if(!applyChanges(changes))return false;
         repaint();return true;
     }
     function clear(language,expected){
         // A late response for an older credential must not sign out a newer one.
         if(expected!==undefined&&token(language)!==expected)return false;
-        // Invalidating a credential removes both possible copies. Independent
-        // temporary sessions of other tabs are not revoked server-side.
-        if(expected===undefined||read(tokenKey(language))===expected){remove(tokenKey(language));remove(nameKey(language));}
-        if(expected===undefined||persistent(language)?.token===expected)remove(persistentKey(language),local);
+        const credentials=[];
+        if(expected===undefined||read(tokenKey(language))===expected){
+            credentials.push([tab,tokenKey(language),null],[tab,nameKey(language),null]);
+        }
+        const saved=persistent(language);
+        const clearRemembered=saved && (expected===undefined||saved.token===expected);
+        const moveSettings=clearRemembered && !anyRemembered(language);
+        if(clearRemembered)credentials.push([local,persistentKey(language),null]);
+        const settings=moveSettings?preferenceMove(local,tab):[];
+        if(!applyChanges([...settings,...credentials])){
+            // A failed preference write must never prevent sign-out or revocation.
+            for(const [area,key] of credentials)remove(key,area);
+            if(moveSettings && !anyRemembered()){
+                for(const key of Object.values(preferenceKeys)){
+                    const value=read(key,local);
+                    if(value!==null){write(key,value,tab);remove(key,local);}
+                }
+            }
+        }
         repaint();return expected===undefined?!token(language):token(language)!==expected;
     }
     function session(language){const current=active(language);return current?{username:current.username}:null;}
-    function preferred(available,fallback){const saved=read(wikiKey);return available.includes(saved)?saved:fallback;}
-    function select(language){return write(wikiKey,language);}
+    function preferred(available,fallback){const saved=readPreference('wiki');return available.includes(saved)?saved:fallback;}
+    function select(language){return writePreference('wiki',language);}
     const headerWords={
         ru:{wiki:'Раздел Википедии',account:'Личный кабинет',login:'Вход',register:'Регистрация',logout:'Выйти',navigation:'Аккаунт',
             sections:'Разделы сервиса',randomPage:'Случайная статья',leaderboard:'Лидерборд',stats:'Статистика'},
@@ -141,7 +228,7 @@
         root.addEventListener('storage',repaint);
         repaint();
     }
-    const api={token,save,remember,clear,session,isPersistent,setPersistent,preferred,select,initHeader,headerWords};
+    const api={token,save,remember,clear,session,isPersistent,setPersistent,readPreference,writePreference,preferred,select,initHeader,headerWords};
     if(typeof module==='object'&&module.exports)module.exports=api;
-    else{root.pairificationAccountSession=api;if(root.document.readyState==='loading')root.document.addEventListener('DOMContentLoaded',initHeader,{once:true});else initHeader();}
+    else{recoverPreferences();root.pairificationAccountSession=api;if(root.document.readyState==='loading')root.document.addEventListener('DOMContentLoaded',initHeader,{once:true});else initHeader();}
 })(globalThis);

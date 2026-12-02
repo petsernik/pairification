@@ -11,9 +11,15 @@
     "placeholder": "Вставьте или напишите здесь текст…",
     "check": "Проверить текст",
     "green": "Подсвечивать правильные пары",
+    "liveCheck": "Автоматически перепроверять текст",
+    "liveDelay": "Задержка",
+    "milliseconds": "мс",
+    "liveIdle": "Введите текст для автоматической проверки.",
+    "liveWaiting": "Ожидаем паузы в редактировании…",
     "idle": "Вставьте текст и нажмите «Проверить текст».",
     "engine": "Используется активная ревизия Pairifier.",
-    "privacy": "Проверка выполняется в вашем браузере. Введённый текст не отправляется на сервер.",
+    "draftWarning": "Не удалось сохранить изменения в черновике этой вкладки.",
+    "privacy": "Черновик сохраняется в этой вкладке. Чтобы удалить его, очистите поле. Введённый текст не отправляется на сервер.",
     "noscript": "Для проверки необходимо включить JavaScript.",
     "sidebar": "Сведения и ссылки",
     "legend": "Цвета подсветки",
@@ -82,9 +88,15 @@
     "placeholder": "Paste or type your text here…",
     "check": "Check text",
     "green": "Highlight matched pairs",
+    "liveCheck": "Automatically recheck text",
+    "liveDelay": "Delay",
+    "milliseconds": "ms",
+    "liveIdle": "Enter text to check it automatically.",
+    "liveWaiting": "Waiting for a pause in typing…",
     "idle": "Enter text and select “Check text”.",
     "engine": "Uses the active Pairifier revision.",
-    "privacy": "Checking runs in your browser. Your text is not sent to the server.",
+    "draftWarning": "Could not save the changes to this tab’s draft.",
+    "privacy": "This tab keeps a draft. Clear the editor to delete it. Your text is not sent to the server.",
     "noscript": "JavaScript is required to check text.",
     "sidebar": "Information and links",
     "legend": "Highlight colors",
@@ -146,7 +158,10 @@
   }
 };
  const api={messages, normalize:value=>value==='ru'?'ru':'en'};
- api.saveLanguage=value=>{try{root.localStorage.setItem('pairification.uiLanguage',api.normalize(value));}catch{}};
- api.loadLanguage=()=>{try{const v=root.localStorage.getItem('pairification.uiLanguage');return v==='en'||v==='ru'?v:null;}catch{return null;}};
+ api.saveLanguage=value=>root.pairificationAccountSession?.writePreference('uiLanguage',api.normalize(value));
+ api.loadLanguage=()=>{
+     const value=root.pairificationAccountSession?.readPreference('uiLanguage');
+     return value==='en'||value==='ru'?value:null;
+ };
  if(typeof module==='object' && module.exports) module.exports=api; else root.pairificationI18n=api;
 })(globalThis);

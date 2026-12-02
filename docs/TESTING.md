@@ -61,7 +61,11 @@ For an extracted MariaDB distribution supply `--basedir` if needed. The generato
 
 `node --test test/server.test.cjs test/checker.test.cjs` verifies HTML and JSON, both UI languages, assets, Worker behavior and no text submission. Open `/?ui=ru` and `/?ui=en` in a browser; switch languages after checking a text and confirm text and highlights remain. Test long text, scrollbar, viewport resizing, dark mode and narrow mobile widths. Browser-model tests are not a substitute for visual verification.
 
-For incremental checking, check several paragraphs, edit only one, and verify the others keep their colors immediately and after the next explicit check. The edited paragraph must remain uncolored while idle, after undo, and after toggling matched pairs; none of these actions may start a check. Split and merge paragraphs using blank lines, insert text before existing paragraphs, and type rapidly to verify stale responses cannot replace the current highlights. The optional `PAIRIFIER_REAL_SOURCE` test compares the incremental results with the full report from the supplied Pairifier source.
+With automatic rechecking off, check several paragraphs, edit only one, and verify the others keep their colors immediately and after the next explicit check. The edited paragraph must remain uncolored while idle, after undo, and after toggling matched pairs; none of these actions may start a check. Split and merge paragraphs using blank lines, insert text before existing paragraphs, and type rapidly to verify stale responses cannot replace the current highlights. The optional `PAIRIFIER_REAL_SOURCE` test compares the incremental results with the full report from the supplied Pairifier source.
+
+Enable automatic rechecking with the default 500 ms delay. Make two edits less than 500 ms apart and confirm that the result updates after the second edit. Set the delay to 0 ms and edit again to check the immediate update. With a longer delay, edit the text and turn off automatic rechecking before the delay expires. The edited paragraph should stay uncolored until you select “Check text”.
+
+Paste a long draft, select text near the end, open Statistics and return to the homepage in the same tab. Confirm that the text, selection and scroll position are restored. On the account page switch “Stay signed in after closing the tab” on and off and verify that the draft stays exclusively in `sessionStorage`. Clear the editor, reload and confirm that it is empty.
 
 ## Immediate rechecks
 
