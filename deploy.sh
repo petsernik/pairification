@@ -90,15 +90,20 @@ run_verified_job() {
         return 1
     fi
     printf '%s\n' "$run_output"
-    if ! log_output=$(toolforge jobs logs "$job_name" 2>&1); then
-        printf 'Could not verify completion from logs. Check `toolforge jobs logs %s` and retry deployment only after confirming the result.\n' "$job_name" >&2
-        return 1
-    fi
-    if [[ "$log_output" != *"$marker"* ]]; then
-        printf 'No successful completion marker found. Check `toolforge jobs show %s` and `toolforge jobs logs %s`. No schedules or webservice were changed.\n' "$job_name" "$job_name" >&2
-        return 1
-    fi
-    printf 'Confirmed: %s\n' "$process_type"
+    local attempt
+    for ((attempt=1; attempt<=12; attempt++)); do
+        if log_output=$(toolforge jobs logs "$job_name" 2>&1) &&
+            [[ "$log_output" == *"$marker"* ]]; then
+            printf 'Confirmed: %s\n' "$process_type"
+            return 0
+        fi
+        if ((attempt < 12)); then
+            printf 'Waiting for logs of %s (%d/12)...\n' "$job_name" "$attempt"
+            sleep 5
+        fi
+    done
+    printf 'Could not verify completion from logs. Check `toolforge jobs show %s` and `toolforge jobs logs %s`. No schedules or webservice were changed.\n' "$job_name" "$job_name" >&2
+    return 1
 }
 
 stamp=$(date -u +%Y%m%d%H%M%S)
