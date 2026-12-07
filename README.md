@@ -3,7 +3,9 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.3.0** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.3.1** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+
+Version 0.3.1 migrates webservice deployment to the Toolforge Jobs Framework, uses Kubernetes CPU quantities for the webservice, and retries log retrieval before confirming initialization. Version 0.3.0 introduced live text checking, persistent editor settings and session drafts.
 
 Version 0.2.9 adds verified wiki accounts, authenticated correction checks, an opt-in leaderboard and source line numbers. See [Accounts and correction credits](docs/ACCOUNTS.md).
 
@@ -120,7 +122,7 @@ After the build succeeds, copy the exact image name and put `deploy.sh` in the t
 bash deploy.sh install --image 'EXACT_IMAGE_FROM_TOOLFORGE_JOBS_IMAGES'
 ```
 
-The helper initializes the database, performs maintenance, confirms completion, installs schedules and starts the webservice. Procfile commands are `pf-init`, `pf-bootstrap`, `pf-maintain`, `pf-scan`, `pf-status`. After rebuilding, update with `bash deploy.sh update --image '...'`.
+The helper initializes the database, performs maintenance, confirms completion, installs schedules and loads the `webservice` job through Toolforge Jobs. Procfile commands are `web`, `pf-init`, `pf-bootstrap`, `pf-maintain`, `pf-scan`, `pf-status`. After rebuilding, update with `bash deploy.sh update --image '...'`. If you already use the legacy standalone webservice, follow the [one-time migration](docs/TOOLFORGE.md#one-time-migration-from-the-legacy-webservice-cli) first.
 
 ### 3. Obtain initial candidates
 

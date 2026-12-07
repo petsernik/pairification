@@ -16,13 +16,15 @@ successful build. No image name is guessed. Configure PAIRIFIER_API_SECRET
 (at least 32 characters) through Toolforge Envvars before installing.
 
 install: verify DB/config through a job, synchronize the engine once, install
-         this project's two schedules, then start the webservice.
+         this project's two schedules, then load the webservice job.
 update:  the same non-destructive DB initialization and schedules, then
-         restart the webservice after you have built the new image.
-status:  display current quotas, jobs and webservice state; no writes.
+         reload and restart the webservice job after a successful build.
+status:  display current quotas and jobs (including the webservice); no writes.
 
-Only pairification-maintain and pairification-scan job definitions are changed.
-No database is dropped and no global jobs flush is run.
+Only pairification-maintain, pairification-scan and webservice job definitions
+are changed. No database is dropped and no global jobs flush is run.
+If migrating from the legacy webservice CLI, stop that service once before
+installing the webservice job (see docs/TOOLFORGE.md).
 USAGE
 }
 
@@ -63,7 +65,6 @@ tool_user=$(id -un)
 if [[ "$mode" == status ]]; then
     toolforge jobs quota
     toolforge jobs list
-    toolforge webservice status
     exit 0
 fi
 
@@ -135,18 +136,31 @@ cat >"$jobs_file" <<YAML
   retry: 0
   no-filelog: true
   emails: none
+- name: webservice
+  image: "$image"
+  webservice: true
+  command: web
+  mount: none
+  cpu: 250m
+  mem: 512Mi
 YAML
 
 # Restrict each load explicitly to one known job; preserve unrelated jobs.
 toolforge jobs load "$jobs_file" --job pairification-maintain
 toolforge jobs load "$jobs_file" --job pairification-scan
 
-if [[ "$mode" == install ]]; then
-    toolforge webservice --cpu 250m -m 512Mi buildservice start --mount=none
-else
-    toolforge webservice --cpu 250m -m 512Mi buildservice restart --mount=none
+# A legacy webservice and a webservice job cannot publish the same domain.
+# Leave any legacy service untouched; the operator migrates it explicitly.
+if ! toolforge jobs load "$jobs_file" --job webservice; then
+    fail 'Could not load the webservice job. Inspect the error above. If a legacy webservice still owns the domain, follow the one-time migration in docs/TOOLFORGE.md.'
+fi
+
+# A load may leave an unchanged definition (e.g. an image tagged latest)
+# running on the old image. Explicitly restart when updating.
+if [[ "$mode" == update ]]; then
+    toolforge jobs restart webservice
 fi
 
 toolforge jobs list
-toolforge webservice status
+toolforge jobs show webservice
 printf '%s\n' 'Deployment commands completed. Inspect the service URL and job logs; the first dump scan will run at its scheduled time.'

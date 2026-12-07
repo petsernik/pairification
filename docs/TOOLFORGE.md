@@ -3,7 +3,7 @@
 
 **English** | [Русский](TOOLFORGE.ru.md)
 
-Platform references were checked on 21 November 2026 (Europe/Moscow); see [Sources](SOURCES.md) and verify current quotas before deployment. The tool consists of a web service, hourly maintenance and a daily scan continuation. HTTP does not download dumps or execute the analyzer for visitors' text.
+Platform references were checked on 21 November 2026 (Europe/Moscow); webservice job instructions were updated on 8 December 2026; see [Sources](SOURCES.md) and verify current quotas before deployment. The tool consists of a web service, hourly maintenance and a daily scan continuation. HTTP does not download dumps or execute the analyzer for visitors' text.
 
 ## 1. Prerequisites
 
@@ -66,7 +66,7 @@ Copy `deploy.sh` into the tool account; see `bash deploy.sh --help`.
 bash deploy.sh install --image 'EXACT_IMAGE_FROM_TOOLFORGE_JOBS_IMAGES'
 ```
 
-It displays quotas, runs initialization and bootstrap as jobs, confirms completion using log markers, registers schedules and starts the web service. If `--wait` times out or logs cannot be read, it stops before changing schedules/webservice. The job may still be running; inspect `toolforge jobs show` and `toolforge jobs logs`. The helper neither prints secrets nor flushes all jobs. `PAIRIFIER_MAINTAIN_OK` marks completion, not necessarily successful processing of every page; inspect failure counts.
+It displays quotas, runs initialization and bootstrap as jobs, confirms completion using log markers (up to 12 attempts, 5 seconds apart), registers schedules and loads a `webservice` job with `webservice: true`. If `--wait` times out or the markers cannot be confirmed, it stops before changing schedules or the webservice job. The job may still be running; inspect `toolforge jobs show` and `toolforge jobs logs`. The helper neither prints secrets nor flushes all jobs. `PAIRIFIER_MAINTAIN_OK` marks completion, not necessarily successful processing of every page; inspect failure counts.
 
 After a new build:
 
@@ -74,19 +74,32 @@ After a new build:
 bash deploy.sh update --image 'EXACT_IMAGE_FROM_TOOLFORGE_JOBS_IMAGES'
 ```
 
-Only the project's job definitions and webservice are replaced. For changes affecting schema or checkpoint format, let the active daily portion finish first.
+Only the three project job definitions are managed (`pairification-maintain`, `pairification-scan`, `webservice`). The update explicitly restarts `webservice` even if its job definition is unchanged, for example after a new build under the same `latest` tag. For changes affecting schema or checkpoint format, let the active daily portion finish first.
+
+### One-time migration from the legacy webservice CLI
+
+Toolforge recommends [webservice jobs](https://wikitech.wikimedia.org/wiki/Help:Toolforge/Running_jobs#Creating_webservice_jobs) instead of the deprecated standalone `toolforge webservice` interface. For a fresh install the helper already uses the new interface. If the old webservice is still running and the database and schedules have already been initialized, migrate only the web process as follows (substitute the exact short image name):
+
+```sh
+toolforge webservice stop
+toolforge jobs run --webservice \
+  --image 'EXACT_IMAGE_FROM_TOOLFORGE_JOBS_IMAGES' \
+  --mount none --cpu 250m --mem 512Mi
+```
+
+The legacy stop command is needed only for this one-time transition. If the webservice job already exists, do not create it again. The old and new services cannot own the same public domain at the same time, so expect a brief interruption. The build service uses the `web` process from `Procfile` and the default job name `webservice`. The URL, signing secret, database, scan checkpoints and existing schedules are unchanged; no rebuild or repeat of initialization is necessary for this migration. Verify `toolforge jobs show webservice` and the health endpoints below. Subsequent deployments use only Jobs. If upgrading the application from 0.3.0 to 0.3.1, build the new release before running `deploy.sh update`; migration of an unchanged image alone does not update the application version.
 
 | Process | Schedule | CPU | RAM | NFS |
 |---|---|---:|---:|---|
-| Web | Continuous | 0.25 | 512Mi | No |
+| Web (`webservice`) | Continuous | 0.25 (`250m`) | 512Mi | No |
 | Maintenance | `@hourly` | 0.1 | 512Mi | No |
 | Scan continuation | `@daily` | 0.5 | 1Gi | `--mount=all` |
 
-These are chosen project resources, not guaranteed quotas. Cron macros distribute start times; `@daily` is not necessarily midnight. Small progress messages go to stdout; file logging is disabled to avoid persistent NFS writes. No continuous EventStreams subscription.
+These are chosen project resources, not guaranteed quotas. Cron macros distribute start times; `@daily` is not necessarily midnight. Small progress messages go to stdout; file logging is disabled for the batch jobs to avoid persistent NFS writes. Webservice jobs use the standard platform logs and do not accept file logging options. No continuous EventStreams subscription.
 
 ## 5. Dumps and resumption
 
-Toolforge mounts read-only `/public/dumps`; Russian Wikipedia usually resides in `/public/dumps/public/ruwiki`. If the layout changes, configure the root. For inspection use a runtime shell with NFS mounted, e.g. `toolforge webservice buildservice shell --mount=all` (check `--help` for the actual CLI). Do not copy a complete dump into `$TOOL_DATA_DIR` or extract it to NFS. A dated completed `dumpstatus.json` describes the multistream files and index. Do not mix aggregate and split files.
+Toolforge mounts read-only `/public/dumps`; Russian Wikipedia usually resides in `/public/dumps/public/ruwiki`. If the layout changes, configure the root. For inspection, use a short one-off job with NFS mounted, e.g. `toolforge jobs run pairification-dump-inspect --image bookworm --command 'ls -ld /public/dumps/public/ruwiki' --mount all --no-filelog --wait 60` and inspect `toolforge jobs logs pairification-dump-inspect`. Do not copy a complete dump into `$TOOL_DATA_DIR` or extract it to NFS. A dated completed `dumpstatus.json` describes the multistream files and index. Do not mix aggregate and split files.
 
 The paths stored in a scan manifest are relative to the configured dump root. Relative root settings resolve from the project directory. Relocating the installation or dump root preserves the pinned date and offset, provided the original files retain their sizes and modification timestamps. The scanner lazily migrates legacy absolute paths under its lease (`dump_paths_rebased`); no database reset is needed. It checks the pinned metadata against the current dated manifest if present, without hashing all compressed data. Previously processed split parts need not remain on disk. If a required file is missing, normal rollover applies; changed files are an error.
 
@@ -124,7 +137,10 @@ Sequential requests use an identifying User-Agent, minimum 2-second gaps (longer
 bash deploy.sh status
 toolforge jobs logs pairification-maintain
 toolforge jobs logs pairification-scan
-toolforge webservice buildservice logs
+toolforge jobs show webservice
+toolforge jobs logs webservice
+curl -fsS https://pairification.toolforge.org/healthz
+curl -fsS https://pairification.toolforge.org/wikipedia/ru/readyz
 ```
 
 Check progress, active analyzer revision, error counts and queue size. Occasional maxlag means deferred work, not a reason to remove limits. After fixing configuration a job can be restarted once:
@@ -133,6 +149,8 @@ Check progress, active analyzer revision, error counts and queue size. Occasiona
 toolforge jobs restart pairification-maintain
 ```
 
+To restart the webservice job without changing its definition: `toolforge jobs restart webservice`. To follow its output: `toolforge jobs logs webservice -f`.
+
 Do not repeatedly run scans to bypass the daily budget. Measure speed, memory and queue first; adjust one parameter at a time. Increased quotas require Toolforge's standard process. Actual operation must be checked on the platform.
 
 ### Stop
@@ -140,7 +158,7 @@ Do not repeatedly run scans to bypass the daily budget. Measure speed, memory an
 ```sh
 toolforge jobs delete pairification-scan
 toolforge jobs delete pairification-maintain
-toolforge webservice stop
+toolforge jobs delete webservice
 ```
 
 These commands preserve ToolsDB and scan data. Reinstalling recreates schedules. Database deletion is a separate deliberate operation, never performed by `deploy.sh`.
