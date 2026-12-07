@@ -47,7 +47,19 @@ References were checked on 21 November 2026 (Europe/Moscow). These primary sourc
 
 ## Wiki script license
 
-Toolforge's license rule also applies to downloaded executable code. Being published on a wiki page does not automatically establish an OSI-approved software license. CC BY-SA is not an OSI software license. If Petsernik owns the relevant rights, the script can explicitly declare `SPDX-License-Identifier: AGPL-3.0-or-later` and link to the license; preserve terms of borrowed code. The server project and wiki script are licensed separately.
+The [Pairifier source on Meta-Wiki](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js) explicitly declares the following copyright and license information in its source header:
+
+```text
+Copyright (c) 2026 Petsernik
+SPDX-License-Identifier: AGPL-3.0-or-later OR CC-BY-SA-4.0
+```
+
+The script is available under either of the following licenses, at the recipient's option:
+
+- [GNU Affero General Public License, version 3 or any later version (AGPL-3.0-or-later)](https://www.gnu.org/licenses/agpl-3.0.html).
+- [Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA-4.0)](https://creativecommons.org/licenses/by-sa/4.0/).
+
+Toolforge's requirement for OSI-approved software licensing also applies to downloaded executable code. Pairification uses the Pairifier script under the AGPL-3.0-or-later option, which is an OSI-approved software license. The alternative CC-BY-SA-4.0 option is not relied upon to satisfy this requirement. The source header also states that the script is distributed on an "AS IS" basis, without warranties or conditions of any kind, and that third-party material remains subject to its applicable license terms. Those terms must be preserved. The Pairification project itself is licensed under AGPL-3.0-or-later (see [LICENSE](../LICENSE)); its license and the dual licensing of the upstream script are distinct.
 
 ## Additional resource references
 
