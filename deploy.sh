@@ -142,9 +142,9 @@ toolforge jobs load "$jobs_file" --job pairification-maintain
 toolforge jobs load "$jobs_file" --job pairification-scan
 
 if [[ "$mode" == install ]]; then
-    toolforge webservice --cpu 0.25 --mem 512Mi buildservice start --mount=none
+    toolforge webservice --cpu 250m -m 512Mi buildservice start --mount=none
 else
-    toolforge webservice --cpu 0.25 --mem 512Mi buildservice restart --mount=none
+    toolforge webservice --cpu 250m -m 512Mi buildservice restart --mount=none
 fi
 
 toolforge jobs list
