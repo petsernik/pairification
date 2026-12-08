@@ -50,8 +50,8 @@ function loadConfig(env = process.env, language = 'ru') {
         // Relative roots follow the installation, not the invoking shell.
         dumpsRoot: path.resolve(__dirname, '..', env[`PAIRIFIER_DUMPS_ROOT${suffix}`] || `/public/dumps/public/${wiki.database}`),
         dumpDate: env[`PAIRIFIER_DUMP_DATE${suffix}`] || undefined,
-        scanSeconds: integer(env, 'PAIRIFIER_SCAN_SECONDS', 43200, 1, 43200),
-        scanBytes: integer(env, 'PAIRIFIER_SCAN_BYTES', 2147483648, 1, 2147483648),
+        scanSeconds: integer(env, 'PAIRIFIER_SCAN_SECONDS', 64800, 1, 64800),
+        scanBytes: integer(env, 'PAIRIFIER_SCAN_BYTES', 7516192768, 1, 7516192768),
         scanPagesPerSecond: integer(env, 'PAIRIFIER_SCAN_PAGES_PER_SECOND', 40, 1, 50),
         readBytesPerSecond: integer(env, 'PAIRIFIER_READ_BYTES_PER_SECOND', 1048576, 1024, 2097152),
         minScanDays: integer(env, 'PAIRIFIER_MIN_SCAN_DAYS', 30, 30, 365),

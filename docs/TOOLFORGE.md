@@ -108,8 +108,8 @@ The scanner commits each completed stream and resumes at the saved offset. A cra
 | Limit | Default | Configuration |
 |---|---|---|
 | Interval between new full passes | 30 days | `PAIRIFIER_MIN_SCAN_DAYS` |
-| Daily scan time | 43,200 s | `PAIRIFIER_SCAN_SECONDS` |
-| Compressed XML per session | 2 GiB | `PAIRIFIER_SCAN_BYTES=2147483648` |
+| Daily scan time | 64,800 s (18 hours) | `PAIRIFIER_SCAN_SECONDS` |
+| Compressed XML per session | 7 GiB | `PAIRIFIER_SCAN_BYTES=7516192768` |
 | Read rate | 1 MiB/s | `PAIRIFIER_READ_BYTES_PER_SECOND=1048576` |
 | Analysis rate | 40 pages/s | `PAIRIFIER_SCAN_PAGES_PER_SECOND` |
 | Concurrent scanners | 1 | DB lease |
@@ -119,7 +119,9 @@ The scanner commits each completed stream and resumes at the saved offset. A cra
 | All API requests per day | 300 | `PAIRIFIER_API_DAILY_LIMIT` |
 | Minimum request gap | 2,000 ms | `PAIRIFIER_API_GAP_MS` |
 
-The scan finishes at a safe group boundary; job timeout is 45,000 seconds. Index/metadata and repeated groups are additional to the XML budget. Full scans may take days or weeks; candidates appear before completion. Measure `scanMetrics` (see [README](../README.md#scan-metrics)); avoid parallel reads to catch up.
+When upgrading from 0.3.1, explicitly configured `PAIRIFIER_SCAN_SECONDS` and `PAIRIFIER_SCAN_BYTES` still override the new defaults. Update those Envvars if set, or remove the overrides to use the defaults. Wait for any active scanner to finish before deployment. The existing scan checkpoint and daily session budget are preserved.
+
+The scan finishes at a safe group boundary; job timeout is 66,600 seconds (18 hours 30 minutes). Index/metadata and repeated groups are additional to the XML budget. Full scans may take days or weeks; candidates appear before completion. Measure `scanMetrics` (see [README](../README.md#scan-metrics)); avoid parallel reads to catch up.
 
 ## 6. Candidate freshness and corrections
 

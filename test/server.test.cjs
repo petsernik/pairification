@@ -305,7 +305,7 @@ test('homepage offers AGPL or later and source links in HTML and preserves defau
   const {base,calls}=await serve(t);
   const source='https://github.com/petsernik/pairification';
   const json=await jsonRequest(base,'/');
-  assert.equal(json.body.version,'0.3.1');
+  assert.equal(json.body.version,'0.3.2');
   assert.equal(json.body.license,'AGPL-3.0-or-later');
   assert.equal(json.body.sourceUrl,source);
   assert.equal(json.headers.get('vary'),'Accept');
@@ -453,7 +453,7 @@ test('minimum issue count is passed to both random routes; form keeps the filter
 
 test('invalid minimum issue counts fail without any database work; valid maximum is accepted',async t=>{
     const {base,calls}=await serve(t,{randomPage:async minimum=>({...candidate,issue_count:minimum})});
-    for(const value of ['', '0', '-1', '1.5', '1e2', 'NaN', '4294967296', '3&issueCountAtLeast=4', '1%20OR%201=1']) {
+    for(const value of ['0', '-1', '1.5', '1e2', 'NaN', '4294967296', '3&issueCountAtLeast=4', '1%20OR%201=1']) {
         const result=await jsonRequest(base+'/','wikipedia/ru/randomPageName?issueCountAtLeast='+value);
         assert.equal(result.status,400,value);
         assert.equal(result.body.error,'INVALID_ISSUE_COUNT_AT_LEAST');
@@ -466,11 +466,11 @@ test('invalid minimum issue counts fail without any database work; valid maximum
 });
 
 test('empty filtered selection never falls back to unfiltered candidates and keeps a usable form',async t=>{
-    const {base,calls}=await serve(t,{randomPage:async minimum=>minimum===null||minimum===undefined?candidate:null});
+    const {base,calls}=await serve(t,{randomPage:async (minimum,maximum)=>minimum==null&&maximum==null?candidate:null});
     const path='/wikipedia/ru/randomPage';
     const page=await fetch(base+path+'?issueCountAtLeast=50&ui=en',{headers:{Accept:'text/html'}});
     assert.equal(page.status,404);assert.match(page.headers.get('content-security-policy'),/form-action 'self'/);
-    const html=await page.text();assert.match(html,/No articles meet this minimum issue count/);
+    const html=await page.text();assert.match(html,/No articles meet these issue count limits/);
     assert.match(html,/action="\/wikipedia\/ru\/randomPage" method="get"/);
     assert.match(html,/name="issueCountAtLeast" min="1" max="4294967295" step="1" value="50"/);
     assert.doesNotMatch(html,/data-token=|window\.open/);
@@ -480,20 +480,20 @@ test('empty filtered selection never falls back to unfiltered candidates and kee
 
 test('launcher language switch keeps the chosen threshold and submits the newly selected UI language',async t=>{
     const {base}=await serve(t,{randomPage:async minimum=>({...candidate,issue_count:minimum})});
-    const html=await (await fetch(base+'/wikipedia/ru/randomPage?issueCountAtLeast=8&ui=en')).text();
+    const html=await (await fetch(base+'/wikipedia/ru/randomPage?issueCountAtLeast=8&issueCountAtMost=20&ui=en')).text();
     const script=html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1];
     const handlers={}, uiField={value:'en'}, numberField={value:'17'}, heading={dataset:{i18n:'randomHeading'}}, saved=[];
     const btn={dataset:{language:'ru'},addEventListener:(name,fn)=>{handlers[name]=fn;},setAttribute(){}};
     const link={dataset:{token:'test',recheck:'/wikipedia/ru/recheckPage'},addEventListener(){}};
-    const message={};let currentUrl='http://localhost/wikipedia/ru/randomPage?issueCountAtLeast=8&ui=en';
+    const message={};let currentUrl='http://localhost/wikipedia/ru/randomPage?issueCountAtLeast=8&issueCountAtMost=20&ui=en';
     const i18n={...require('../public/i18n.js'),saveLanguage:v=>saved.push(v),loadLanguage:()=>null};
     require('node:vm').runInNewContext(script,{
-        pairificationI18n:i18n, URL,URLSearchParams, location:{href:currentUrl,search:'?issueCountAtLeast=8&ui=en'},history:{replaceState:(_a,_b,url)=>{currentUrl=String(url);}},
+        pairificationI18n:i18n, URL,URLSearchParams, location:{href:currentUrl,search:'?issueCountAtLeast=8&issueCountAtMost=20&ui=en'},history:{replaceState:(_a,_b,url)=>{currentUrl=String(url);}},
         document:{documentElement:{lang:'en'},getElementById:id=>id==='article'?link:message,querySelectorAll:sel=>({'[data-i18n]':[heading],'[data-launch]':[],'[data-language]':[btn],'[data-ui-field]':[uiField]})[sel]||[],querySelector:()=>({setAttribute(){}})},
         window:{open:()=>null}
     });
     handlers.click();assert.equal(uiField.value,'ru');assert.equal(numberField.value,'17');
-    assert.equal(new URL(currentUrl).searchParams.get('issueCountAtLeast'),'8');assert.equal(new URL(currentUrl).searchParams.get('ui'),'ru');
+    assert.equal(new URL(currentUrl).searchParams.get('issueCountAtLeast'),'8');assert.equal(new URL(currentUrl).searchParams.get('issueCountAtMost'),'20');assert.equal(new URL(currentUrl).searchParams.get('ui'),'ru');
     assert.equal(heading.textContent,i18n.messages.ru.randomHeading);assert.deepEqual(saved,['en','ru']);
 });
 
@@ -529,4 +529,51 @@ test('maintainer contacts use one localized sidebar card at home and common foot
     const {base:emptyBase}=await serve(t,{randomPage:async()=>null});
     const html=await (await fetch(emptyBase+'/wikipedia/ru/randomPage?ui=ru',{headers:{Accept:'text/html'}})).text();
     assert.match(html,/<footer class="footer"><p><span data-i18n="license">.*?<\/p><p class="footer-contacts">.*Special:EmailUser\/Petsernik.*<\/p><\/footer>/s);
+});
+
+
+test('random routes accept independent inclusive bounds and omit empty inputs',async t=>{
+    const {base,calls}=await serve(t,{randomPage:async(minimum,maximum)=>({...candidate,issue_count:minimum??maximum??2})});
+    const cases=[['',[]],['?issueCountAtLeast=&issueCountAtMost=',[]],['?issueCountAtLeast=5&issueCountAtMost=',[5]],['?issueCountAtLeast=&issueCountAtMost=9',[null,9]],['?issueCountAtMost=7',[null,7]],['?issueCountAtLeast=5&issueCountAtMost=9',[5,9]],['?issueCountAtLeast=6&issueCountAtMost=6',[6,6]],['?issueCountAtMost=4294967295',[null,4294967295]]];
+    for(const [query,args] of cases){
+        const json=await jsonRequest(base,'/wikipedia/ru/randomPageName'+query);
+        assert.equal(json.status,200,query);assert.deepEqual(calls.at(-1),{name:'randomPage',args});
+        assert.equal(json.body.issueCount,args[0]??args[1]??2);
+        const page=await fetch(base+'/wikipedia/ru/randomPage'+query,{headers:{Accept:'text/html'}});
+        assert.equal(page.status,200,query);assert.deepEqual(calls.at(-1),{name:'randomPage',args});
+        const html=await page.text();
+        assert.match(html,/<body class="secondary-page launcher-page">/);
+        for(const [name,value] of [['issueCountAtLeast',args[0]],['issueCountAtMost',args[1]]]){
+            const input=html.match(new RegExp('<input[^>]+name="'+name+'"[^>]*>'))[0];
+            assert.ok(input.includes('value="'+(value??'')+'"'));assert.doesNotMatch(input,/\brequired\b/);
+        }
+        assert.match(html,/Leave either field empty to omit that limit/);
+    }
+});
+
+test('bad maximum, duplicates and inverted ranges return 400 without DB access',async t=>{
+    const {base,calls}=await serve(t);
+    for(const query of ['0','-1','1.5','1e2','NaN','4294967296','3&issueCountAtMost=4','&issueCountAtMost=','1%20OR%201=1']){
+        const result=await jsonRequest(base,'/wikipedia/ru/randomPageName?issueCountAtMost='+query);
+        assert.equal(result.status,400,query);assert.equal(result.body.error,'INVALID_ISSUE_COUNT_AT_MOST');
+    }
+    const result=await jsonRequest(base,'/wikipedia/ru/randomPageName?issueCountAtLeast=10&issueCountAtMost=5');
+    assert.equal(result.status,400);assert.equal(result.body.error,'INVALID_ISSUE_COUNT_RANGE');
+    const page=await fetch(base+'/wikipedia/ru/randomPage?issueCountAtLeast=10&issueCountAtMost=5&ui=ru',{headers:{Accept:'text/html'}});
+    assert.equal(page.status,400);const html=await page.text();
+    assert.match(html,/Минимальное количество нарушений не может быть больше максимального/);
+    assert.match(html,/name="issueCountAtLeast"[^>]*value="10"/);assert.match(html,/name="issueCountAtMost"[^>]*value="5"/);
+    assert.match(html,/<body class="secondary-page launcher-page"/);assert.deepEqual(calls,[]);
+});
+
+test('no candidate under an upper bound keeps the two limits and never retries unfiltered',async t=>{
+    const {base,calls}=await serve(t,{randomPage:async()=>null});
+    const query='?issueCountAtLeast=3&issueCountAtMost=4';
+    const page=await fetch(base+'/wikipedia/ru/randomPage'+query,{headers:{Accept:'text/html'}});
+    assert.equal(page.status,404);const html=await page.text();
+    assert.match(html,/name="issueCountAtLeast"[^>]*value="3"/);assert.match(html,/name="issueCountAtMost"[^>]*value="4"/);
+    assert.match(html,/<body class="secondary-page launcher-page"/);assert.doesNotMatch(html,/data-token=|window\.open/);
+    assert.deepEqual(calls,[{name:'randomPage',args:[3,4]},{name:'state',args:['active_engine']}]);
+    assert.deepEqual((await jsonRequest(base,'/wikipedia/ru/randomPageName?issueCountAtMost=1')).body,{error:'NO_CANDIDATES'});
+    assert.deepEqual(calls.slice(-2),[{name:'randomPage',args:[null,1]},{name:'state',args:['active_engine']}]);
 });

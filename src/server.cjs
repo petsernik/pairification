@@ -78,19 +78,32 @@ ${languageHeader(ui,Object.keys(info.languages))}
 <aside class="sidebar" aria-label="${t.sidebar}"><section class="side-card"><h2>${tr('legend')}</h2><ul class="legend"><li><span class="swatch pf-error"></span>${tr('error')}</li><li><span class="swatch pf-near"></span>${tr('near')}</li><li><span class="swatch pf-context"></span>${tr('context')}</li><li><span class="swatch pf-marker"></span>${tr('marker')}</li><li><span class="swatch pf-matched"></span>${tr('matched')}</li></ul></section><section class="side-card"><h2>${tr('articles')}</h2>${sections}</section><section class="side-card"><h2>${tr('about')}</h2><div class="source-links"><a id="script-description" href="${escapeHtml(t.scriptUrl)}">${tr('script')}</a><a href="${escapeHtml(sourceUrl)}">${tr('source')}</a><div>${tr('license')}: <a href="${escapeHtml(licenseUrl)}">${escapeHtml(license)}</a></div></div></section>${contactBlock(ui,true)}</aside></main><footer class="footer">Wikipedia Pairification · Wikimedia Toolforge</footer></body></html>`);
 }
 const MAX_ISSUE_COUNT=0xffffffff;
-function minimumIssues(params) {
-    const values=params.getAll('issueCountAtLeast');
-    if(!values.length) return null;
-    if(values.length!==1 || !/^[0-9]{1,10}$/.test(values[0])) throw new HttpError(400,'INVALID_ISSUE_COUNT_AT_LEAST');
+function issueCountBound(params,name,errorCode) {
+    const values=params.getAll(name);
+    if(!values.length || (values.length===1 && values[0]==='')) return null;
+    if(values.length!==1 || !/^[0-9]{1,10}$/.test(values[0])) throw new HttpError(400,errorCode);
     const value=Number(values[0]);
-    if(value<1 || value>MAX_ISSUE_COUNT) throw new HttpError(400,'INVALID_ISSUE_COUNT_AT_LEAST');
+    if(value<1 || value>MAX_ISSUE_COUNT) throw new HttpError(400,errorCode);
     return value;
 }
-function randomFilterForm(language,ui,minimum) {
-    const t=messages[ui];
-    return `<form class="random-filter" action="/wikipedia/${language}/randomPage" method="get"><label for="issue-count-at-least" data-i18n="minimumIssues">${escapeHtml(t.minimumIssues)}</label><div class="random-filter-controls"><input type="number" id="issue-count-at-least" name="issueCountAtLeast" min="1" max="${MAX_ISSUE_COUNT}" step="1" value="${minimum??1}" required inputmode="numeric" aria-describedby="random-filter-hint"><input type="hidden" name="ui" value="${ui}" data-ui-field><button class="primary" type="submit" data-i18n="randomAgain">${escapeHtml(t.randomAgain)}</button></div><p id="random-filter-hint" class="random-filter-hint" data-i18n="minimumIssuesHint">${escapeHtml(t.minimumIssuesHint)}</p></form>`;
+function issueCountFilters(params) {
+    // Parse independently so a valid bound remains editable even if the other is invalid.
+    const filters={minimum:null,maximum:null,error:null};
+    try {filters.minimum=issueCountBound(params,'issueCountAtLeast','INVALID_ISSUE_COUNT_AT_LEAST');}
+    catch(error) {filters.error=error;}
+    try {filters.maximum=issueCountBound(params,'issueCountAtMost','INVALID_ISSUE_COUNT_AT_MOST');}
+    catch(error) {filters.error??=error;}
+    if(!filters.error && filters.minimum!==null && filters.maximum!==null && filters.minimum>filters.maximum)
+        filters.error=new HttpError(400,'INVALID_ISSUE_COUNT_RANGE');
+    return filters;
 }
-function randomPageDocument(res,page,language,token,ui,minimum=null,languages=[language]) {
+const filterErrorMessages={INVALID_ISSUE_COUNT_AT_LEAST:'invalidMinimumIssues',INVALID_ISSUE_COUNT_AT_MOST:'invalidMaximumIssues',INVALID_ISSUE_COUNT_RANGE:'invalidIssueRange'};
+function randomFilterForm(language,ui,{minimum=null,maximum=null}={}) {
+    const t=messages[ui];
+    const field=(id,name,key,value)=>`<div class="random-filter-field"><label for="${id}" data-i18n="${key}">${escapeHtml(t[key])}</label><input type="number" id="${id}" name="${name}" min="1" max="${MAX_ISSUE_COUNT}" step="1" value="${value??''}" inputmode="numeric" aria-describedby="random-filter-hint"></div>`;
+    return `<form class="random-filter" action="/wikipedia/${language}/randomPage" method="get"><div class="random-filter-controls">${field('issue-count-at-least','issueCountAtLeast','minimumIssues',minimum)}${field('issue-count-at-most','issueCountAtMost','maximumIssues',maximum)}</div><p id="random-filter-hint" class="random-filter-hint" data-i18n="issueRangeHint">${escapeHtml(t.issueRangeHint)}</p><input type="hidden" name="ui" value="${ui}" data-ui-field><button class="primary" type="submit" data-i18n="randomAgain">${escapeHtml(t.randomAgain)}</button></form>`;
+}
+function randomPageDocument(res,page,language,token,ui,filters={},languages=[language]) {
     const t=messages[ui];
     const nonce=randomBytes(18).toString('base64');
     const url=pairifierUrl(language,page.title);
@@ -102,11 +115,11 @@ function randomPageDocument(res,page,language,token,ui,minimum=null,languages=[l
     });
     res.end(`<!doctype html>
 <html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t.randomTitle}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js"></script><script src="/assets/account-header.js"></script></head>
-<body class="secondary-page">${languageHeader(ui,languages,language,'randomPage')}<main class="launcher panel"><h1 data-i18n="randomHeading">${t.randomHeading}</h1>
+<body class="secondary-page launcher-page">${languageHeader(ui,languages,language,'randomPage')}<main class="launcher panel"><h1 data-i18n="randomHeading">${t.randomHeading}</h1>
 <p><a id="article" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}" data-token="${escapeHtml(token)}" data-recheck="${escapeHtml(recheck)}">${escapeHtml(page.title)}</a></p>
 <p class="recorded-issues"><span data-i18n="recordedIssues">${escapeHtml(t.recordedIssues)}</span>: <strong>${escapeHtml(page.issue_count)}</strong></p>
 <p id="message">${t.randomFallback}</p>
-${randomFilterForm(language,ui,minimum)}<p><a data-launch="/wikipedia/${language}/stats" data-i18n="stats" href="/wikipedia/${language}/stats?ui=${ui}">${t.stats}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${t.home}</a></p></main><footer class="footer">${sourceNotice(ui)}${contactBlock(ui)}</footer>
+${randomFilterForm(language,ui,filters)}<p><a data-launch="/wikipedia/${language}/stats" data-i18n="stats" href="/wikipedia/${language}/stats?ui=${ui}">${t.stats}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${t.home}</a></p></main><footer class="footer">${sourceNotice(ui)}${contactBlock(ui)}</footer>
 <script nonce="${nonce}">
 (() => {
     const link=document.getElementById('article');
@@ -173,10 +186,10 @@ function dashboardDocument(res,info,ui,status=200) {
     res.writeHead(status,{...visualHeaders,'Vary':res.hasHeader('Vary')?'Accept, Origin':'Accept',...(status===429||status===503?{'Retry-After':'60'}:{})});
     res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(t.heading)} — Wikipedia Pairification</title><link rel="stylesheet" href="/assets/checker.css"><link rel="stylesheet" href="/assets/stats.css"><script src="/assets/i18n.js" defer></script><script src="/assets/account-header.js" defer></script><script src="/assets/stats.js" defer></script></head><body class="dashboard-page">${languageHeader(ui,info.languages,info.language,'stats')}<main class="dashboard" id="stats-content">${renderStats(info,ui)}</main><script id="stats-data" type="application/json">${payload}</script><footer class="footer dashboard-footer">${sourceNotice(ui)}${contactBlock(ui)}</footer></body></html>`);
 }
-function launcherErrorDocument(res,language,ui,key,status,minimum=null,languages=[language]) {
+function launcherErrorDocument(res,language,ui,key,status,filters={},languages=[language]) {
     const t=messages[ui], base=`/wikipedia/${language}`;
     res.writeHead(status,{...visualHeaders,'Content-Security-Policy':visualHeaders['Content-Security-Policy'].replace("form-action 'none'","form-action 'self'"),...(status===429||status===503?{'Retry-After':'60'}:{})});
-    res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(t.randomTitle)}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js" defer></script><script src="/assets/account-header.js" defer></script><script src="/assets/page-ui.js" defer></script></head><body class="secondary-page" data-page-title="randomTitle">${languageHeader(ui,languages,language,'randomPage')}<main class="launcher panel"><h1 data-i18n="randomHeading">${escapeHtml(t.randomHeading)}</h1><p data-i18n="${key}">${escapeHtml(t[key])}</p>${randomFilterForm(language,ui,minimum)}<p><a data-launch="${base}/stats" data-i18n="stats" href="${base}/stats?ui=${ui}">${escapeHtml(t.stats)}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${escapeHtml(t.home)}</a></p></main><footer class="footer">${sourceNotice(ui)}${contactBlock(ui)}</footer></body></html>`);
+    res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(t.randomTitle)}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js" defer></script><script src="/assets/account-header.js" defer></script><script src="/assets/page-ui.js" defer></script></head><body class="secondary-page launcher-page" data-page-title="randomTitle">${languageHeader(ui,languages,language,'randomPage')}<main class="launcher panel"><h1 data-i18n="randomHeading">${escapeHtml(t.randomHeading)}</h1><p data-i18n="${key}">${escapeHtml(t[key])}</p>${randomFilterForm(language,ui,filters)}<p><a data-launch="${base}/stats" data-i18n="stats" href="${base}/stats?ui=${ui}">${escapeHtml(t.stats)}</a></p><p><a data-launch="/" data-i18n="home" href="/?ui=${ui}">${escapeHtml(t.home)}</a></p></main><footer class="footer">${sourceNotice(ui)}${contactBlock(ui)}</footer></body></html>`);
 }
 
 function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
@@ -214,7 +227,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
             recheckPage:`${base}/recheckPage`,stats:`${base}/stats`,statsJson:`${base}/stats.json`,readyz:`${base}/readyz`,register:`${base}/register`,login:`${base}/login`,account:`${base}/account`,leaderboard:`${base}/leaderboard`,accountPageStatus:`${base}/account/pageStatus`,accountCheckPage:`${base}/account/checkPage`};
     };
     const server=http.createServer({maxHeaderSize:8192},async(req,res)=>{
-        let path,ui,params,minimum=null;
+        let path,ui,params,filters={minimum:null,maximum:null};
         try {const url=new URL(req.url,'http://localhost');path=url.pathname;params=url.searchParams;ui=normalize(params.get('ui'));}
         catch {send(res,400,{error:'INVALID_REQUEST_TARGET'});return;}
         const match=/^\/wikipedia\/([a-z]+)(?:\/(.*))?$/.exec(path);
@@ -244,8 +257,8 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
         if(++requests>60 || inFlight>=2) {
             if(repository && req.method==='GET' && route==='stats' && wantsHtml(req)) dashboardDocument(res,{language,languages,data:null},ui,429);
             else if(repository && req.method==='GET' && route==='randomPage' && wantsHtml(req)) {
-                try {minimum=minimumIssues(params);} catch {}
-                launcherErrorDocument(res,language,ui,'rateLimited',429,minimum,languages);
+                filters=issueCountFilters(params);
+                launcherErrorDocument(res,language,ui,'rateLimited',429,filters,languages);
             }
             else send(res,429,{error:'RATE_LIMITED'},{'Retry-After':'60'});return;
         }
@@ -310,20 +323,21 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
                 return;
             }
             if(req.method==='GET' && ['randomPageName','randomPage'].includes(route)) {
-                try {minimum=minimumIssues(params);}
-                catch(error) {
-                    if(route==='randomPage' && wantsHtml(req)) {launcherErrorDocument(res,language,ui,'invalidMinimumIssues',400,null,languages);return;}
-                    throw error;
+                filters=issueCountFilters(params);
+                if(filters.error) {
+                    if(route==='randomPage' && wantsHtml(req)) {launcherErrorDocument(res,language,ui,filterErrorMessages[filters.error.code],400,filters,languages);return;}
+                    throw filters.error;
                 }
-                const page=await (minimum===null?repository.randomPage():repository.randomPage(minimum));
+                const {minimum,maximum}=filters;
+                const page=await (maximum!==null?repository.randomPage(minimum,maximum):minimum!==null?repository.randomPage(minimum):repository.randomPage());
                 if(!page) {
                     const ready=await repository.state('active_engine');
-                    if(route==='randomPage' && wantsHtml(req)) launcherErrorDocument(res,language,ui,ready?(minimum!==null?'noFilteredCandidates':'noCandidates'):'notReady',ready?404:503,minimum,languages);
+                    if(route==='randomPage' && wantsHtml(req)) launcherErrorDocument(res,language,ui,ready?(minimum!==null||maximum!==null?'noFilteredCandidates':'noCandidates'):'notReady',ready?404:503,filters,languages);
                     else send(res,ready?404:503,{error:ready?'NO_CANDIDATES':'NOT_INITIALIZED'});return;
                 }
                 const pageId=Number(page.page_id),revisionId=Number(page.page_revision_id);
                 const token=signToken(pageId,revisionId,config.secret,config.tokenTtlSeconds,Date.now(),language);
-                if(route==='randomPage') {randomPageDocument(res,page,language,token,ui,minimum,languages);return;}
+                if(route==='randomPage') {randomPageDocument(res,page,language,token,ui,filters,languages);return;}
                 send(res,200,{
                     language,wiki:wiki.database,title:page.title,pageId,revisionId,issueCount:page.issue_count,
                     analyzerRevisionId:Number(page.engine_revision_id),activeAnalyzerRevisionId:page.active_engine_revision_id,
@@ -365,7 +379,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
             else {
                 console.error(JSON.stringify({event:'http_failed',language,code:String(error.code||error.name)}));
                 if(req.method==='GET' && route==='stats' && repository && wantsHtml(req)) dashboardDocument(res,{language,languages,data:null},ui,503);
-                else if(req.method==='GET' && route==='randomPage' && repository && wantsHtml(req)) launcherErrorDocument(res,language,ui,'serviceUnavailable',503,minimum,languages);
+                else if(req.method==='GET' && route==='randomPage' && repository && wantsHtml(req)) launcherErrorDocument(res,language,ui,'serviceUnavailable',503,filters,languages);
                 else send(res,503,{error:'SERVICE_UNAVAILABLE'},{'Retry-After':'60'});
             }
         } finally {inFlight--;}

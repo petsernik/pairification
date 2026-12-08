@@ -188,7 +188,7 @@ test('real MariaDB: transactions, monotonic results, generation fencing and budg
         assert.equal(await en.budget('concurrent',1,5,'2099-01-01'),false);
     });
 
-    await t.test('minimum issue count uses the migrated index and never returns a smaller or resolved candidate', async () => {
+    await t.test('inclusive issue count bounds use the migrated index and exclude resolved candidates', async () => {
         // Simulate an installation predating the filter; initialization adds the index in place.
         await repo.connection(c=>c.query('ALTER TABLE pf_ru_pages DROP INDEX random_candidate_issues'));
         const before=(await row(10)).page_revision_id;
@@ -202,8 +202,13 @@ test('real MariaDB: transactions, monotonic results, generation fencing and budg
         }
         assert.equal((await repo.randomPage(20)).page_id,1201);
         assert.equal(await repo.randomPage(21),null);
+        assert.equal((await repo.randomPage(15,19)).page_id,1200);
+        assert.equal((await repo.randomPage(20,20)).page_id,1201);
+        assert.equal(await repo.randomPage(16,19),null);
+        for(let i=0;i<10;i++){const selected=await repo.randomPage(null,15);assert.ok(selected.issue_count<=15);assert.equal(selected.status,'pending');}
         await save(result(1201,1202,1,'resolved','live'));
         assert.equal(await repo.randomPage(20),null);
+        assert.equal(await repo.randomPage(20,20),null);
     });
 
     await t.test('random selection never returns resolved or unavailable pages', async () => {

@@ -58,3 +58,25 @@ test('initialization adds idempotent, language-scoped indexes to existing pages'
         assert.ok(!calls.some(q=>/^(?:DROP|TRUNCATE|DELETE|UPDATE)\b/i.test(q)));
     }
 });
+
+
+test('maximum-only and interval queries apply inclusive bounds in both random-key ranges',async()=>{
+    for(const language of ['ru','en']) for(const [minimum,maximum,condition,bounds] of [[null,5,'issue_count<=?',[5]],[3,7,'issue_count>=? AND issue_count<=?',[3,7]],[4,4,'issue_count>=? AND issue_count<=?',[4,4]]]){
+        const repo=new Repository({language});const calls=[];
+        repo.connection=fn=>fn({query:async(sql,args)=>{calls.push([sql,args]);return [];}});
+        assert.equal(await repo.randomPage(minimum,maximum),null);
+        assert.equal(calls.length,2);
+        for(const [i,[sql,args]] of calls.entries()){
+            assert.ok(sql.includes(`FROM pf_${language}_pages FORCE INDEX (random_candidate_issues)`));
+            assert.ok(sql.includes("status='pending'"));assert.ok(sql.includes(condition+' ORDER BY random_key LIMIT 1'));
+            assert.ok(sql.includes(i===0?'random_key>=?':'random_key<?'));assert.deepEqual(args.slice(1),bounds);
+        }
+        assert.equal(calls[0][1][0],calls[1][1][0]);
+    }
+});
+
+test('invalid upper bounds and reversed intervals cannot reach the database',async()=>{
+    const repo=new Repository({language:'ru'});repo.connection=()=>{throw Error('Unexpected DB access');};
+    for(const value of [0,-1,1.2,NaN,Infinity,'10',4294967296]) await assert.rejects(repo.randomPage(null,value),RangeError);
+    await assert.rejects(repo.randomPage(7,6),RangeError);
+});

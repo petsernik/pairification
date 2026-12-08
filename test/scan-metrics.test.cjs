@@ -11,10 +11,10 @@ function clock() {
     return {s, options:{now:()=>s.time,cpu:()=>({user:s.user,system:s.system}),peakRss:()=>s.rss}};
 }
 
-test('0.1.4 defaults increase scan allowance but not API or reading limits',()=>{
+test('0.3.2 defaults increase scan allowance but not API or reading limits',()=>{
     const c=loadConfig({});
-    assert.equal(c.scanSeconds,43200);
-    assert.equal(c.scanBytes,2*1024**3);
+    assert.equal(c.scanSeconds,64800);
+    assert.equal(c.scanBytes,7*1024**3);
     assert.equal(c.scanPagesPerSecond,40);
     assert.equal(c.readBytesPerSecond,1024**2);
     assert.equal(c.minScanDays,30);
@@ -24,7 +24,10 @@ test('0.1.4 defaults increase scan allowance but not API or reading limits',()=>
     assert.equal(c.recheckLimit,10);
     assert.equal(c.engineRefreshHours,24);
     assert.equal(loadConfig({PAIRIFIER_SCAN_SECONDS:'3600'}).scanSeconds,3600);
-    for(const [key,value] of Object.entries({PAIRIFIER_SCAN_SECONDS:'43201',PAIRIFIER_SCAN_BYTES:'2147483649',PAIRIFIER_SCAN_PAGES_PER_SECOND:'51'})) {
+    assert.equal(loadConfig({PAIRIFIER_SCAN_BYTES:'2147483648'}).scanBytes,2*1024**3);
+    assert.equal(loadConfig({PAIRIFIER_SCAN_SECONDS:'64800',PAIRIFIER_SCAN_BYTES:'7516192768'}).scanBytes,7*1024**3);
+    assert.equal(loadConfig({PAIRIFIER_SCAN_SECONDS:'64800',PAIRIFIER_SCAN_BYTES:'7516192768'}).scanSeconds,64800);
+    for(const [key,value] of Object.entries({PAIRIFIER_SCAN_SECONDS:'64801',PAIRIFIER_SCAN_BYTES:'7516192769',PAIRIFIER_SCAN_PAGES_PER_SECOND:'51'})) {
         assert.throws(()=>loadConfig({[key]:value}));
     }
 });

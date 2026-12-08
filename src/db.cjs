@@ -211,23 +211,31 @@ class Repository {
         });
     }
 
-    async randomPage(issueCountAtLeast = null) {
-        if (issueCountAtLeast !== null && (!Number.isInteger(issueCountAtLeast) || issueCountAtLeast < 1 || issueCountAtLeast > 0xffffffff)) {
-            throw new RangeError('Invalid minimum issue count');
+    async randomPage(issueCountAtLeast = null, issueCountAtMost = null) {
+        for (const [name, value] of [['minimum', issueCountAtLeast], ['maximum', issueCountAtMost]]) {
+            if (value !== null && (!Number.isInteger(value) || value < 1 || value > 0xffffffff)) {
+                throw new RangeError(`Invalid ${name} issue count`);
+            }
+        }
+        if (issueCountAtLeast !== null && issueCountAtMost !== null && issueCountAtLeast > issueCountAtMost) {
+            throw new RangeError('Invalid issue count range');
         }
         return this.connection(async c => {
             const pivot = Math.random();
             let rows;
-            if (issueCountAtLeast === null) {
+            if (issueCountAtLeast === null && issueCountAtMost === null) {
                 rows = await c.query(`SELECT * FROM ${this.tables.pages} WHERE status='pending' AND random_key>=? ORDER BY random_key LIMIT 1`, [pivot]);
                 if (!rows.length) rows = await c.query(`SELECT * FROM ${this.tables.pages} WHERE status='pending' ORDER BY random_key LIMIT 1`);
             } else {
                 // The covering index filters candidates without fetching each full page row.
                 // Scan the two disjoint ranges of the random-key ring at most once.
                 const table = this.tables.pages;
-                const select = comparison => `SELECT p.* FROM ${table} AS p JOIN (SELECT page_id FROM ${table} FORCE INDEX (random_candidate_issues) WHERE status='pending' AND random_key${comparison}? AND issue_count>=? ORDER BY random_key LIMIT 1) AS picked ON p.page_id=picked.page_id`;
-                rows = await c.query(select('>='), [pivot, issueCountAtLeast]);
-                if (!rows.length) rows = await c.query(select('<'), [pivot, issueCountAtLeast]);
+                const conditions = [], bounds = [];
+                if (issueCountAtLeast !== null) {conditions.push('issue_count>=?');bounds.push(issueCountAtLeast);}
+                if (issueCountAtMost !== null) {conditions.push('issue_count<=?');bounds.push(issueCountAtMost);}
+                const select = comparison => `SELECT p.* FROM ${table} AS p JOIN (SELECT page_id FROM ${table} FORCE INDEX (random_candidate_issues) WHERE status='pending' AND random_key${comparison}? AND ${conditions.join(' AND ')} ORDER BY random_key LIMIT 1) AS picked ON p.page_id=picked.page_id`;
+                rows = await c.query(select('>='), [pivot, ...bounds]);
+                if (!rows.length) rows = await c.query(select('<'), [pivot, ...bounds]);
             }
             if (!rows.length) return null;
             const state = await c.query(`SELECT value FROM ${this.tables.state} WHERE state_key=?`, ['active_engine']);

@@ -39,7 +39,7 @@ References were checked on 21 November 2026 (Europe/Moscow). These primary sourc
 
 ## Not official limits
 
-- 30 days between full passes, 43,200 s and 2 GiB compressed XML per daily session, 40 pages/s, 1 MiB/s, 10 rechecks per run and 240/day are project limits. No universal allowed dump reread interval or NFS throughput was found in the checked documentation.
+- 30 days between full passes, 64,800 s and 7 GiB compressed XML per daily session, 40 pages/s, 1 MiB/s, 10 rechecks per run and 240/day are project limits. No universal allowed dump reread interval or NFS throughput was found in the checked documentation.
 - Jobs documentation gives an example quota of 2 CPU / 8 GiB; Web documentation differs. Check your actual quota.
 - The 25 GB figure in ToolsDB is a reason to consider another database service, not an allocation guarantee.
 - The 600-second `--wait` is a client waiting limit, not the maximum duration of all jobs.

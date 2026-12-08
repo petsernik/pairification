@@ -440,8 +440,8 @@ async function readGroup(file, start, endExclusive, { signal, maxGroupBytes, max
 }
 
 async function* readDump(dump, {
-  cursor = { fileIndex: 0, offset: 0 }, maxCompressedBytes = 2 * 1024 * 1024 * 1024,
-  maxSeconds = 43200, maxTextBytes = 2100000, maxGroupBytes = 64 * 1024 * 1024,
+  cursor = { fileIndex: 0, offset: 0 }, maxCompressedBytes = 7 * 1024 * 1024 * 1024,
+  maxSeconds = 64800, maxTextBytes = 2100000, maxGroupBytes = 64 * 1024 * 1024,
   signal, sleepMs = 50
 } = {}) {
   if (!cursor || !Number.isSafeInteger(cursor.fileIndex) || cursor.fileIndex < 0 || cursor.fileIndex > dump.files.length ||

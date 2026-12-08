@@ -3,7 +3,9 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.3.1** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.3.2** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+
+Version 0.3.2 raises the daily scan session limits to 18 hours and 7 GiB of compressed XML, with an 18-hour-30-minute job timeout. CPU, memory, analysis and read rates, daily session count and the interval between full scans are unchanged. The random-article launcher adds optional minimum and maximum issue counts and keeps the common footer at the bottom of the viewport on short pages.
 
 Version 0.3.1 migrates webservice deployment to the Toolforge Jobs Framework, uses Kubernetes CPU quantities for the webservice, and retries log retrieval before confirming initialization. Version 0.3.0 introduced live text checking, persistent editor settings and session drafts.
 
@@ -14,7 +16,7 @@ GET https://pairification.toolforge.org/wikipedia/ru/randomPage
 GET https://pairification.toolforge.org/wikipedia/ru/randomPageName
 ```
 
-`randomPage` opens the selected article in a new tab using `?edit-with-pairifier`. If automatic opening is blocked, follow the link on the launcher page. `randomPageName` returns JSON. Both accept `?issueCountAtLeast=N` to select only pending articles with at least N recorded issues. The launcher includes a field for changing this minimum.
+`randomPage` opens the selected article in a new tab using `?edit-with-pairifier`. If automatic opening is blocked, follow the link on the launcher page. `randomPageName` returns JSON. Both accept `issueCountAtLeast` and `issueCountAtMost` as optional inclusive issue-count bounds. The launcher has two side-by-side fields; leave either empty to omit that bound.
 
 **License:** [AGPL-3.0-or-later](LICENSE). [Source on GitHub](https://github.com/petsernik/pairification). To update, retain `.env` and `tmp`, replace the files, run `npm ci` and `npm test`, stop any running scanner, run `node --env-file=.env src/cli.cjs init all` to add the new selection index, then restart the server. Existing data and scan checkpoints are preserved; no database reset is required. Remove obsolete `docs/UPGRADE-*.md` and `docs/VALIDATION.md` files, along with the former `README.en.md` and `docs/*.en.md` translations, if extracting over an older checkout.
 
@@ -50,8 +52,8 @@ These are **project settings**, not official Wikimedia limits. See [sources](doc
 |---|---|
 | New full pass | At least 30 days since previous start; requires a new dump or analyzer revision |
 | Resume pass | One session per UTC day across enabled editions |
-| Scan session | Up to 43,200 seconds (12 hours); finish the current group |
-| Compressed XML | Up to 2 GiB per session, excluding index and small metadata |
+| Scan session | Up to 64,800 seconds (18 hours); finish the current group |
+| Compressed XML | Up to 7 GiB per session, excluding index and small metadata |
 | Analysis | Up to 40 pages/s on average, one analyzer process |
 | Reading | Average 1 MiB/s, with short group bursts followed by compensating pauses |
 | Script refresh | At most once per 24 hours including failures |
@@ -132,7 +134,7 @@ A daily job starts scanning at the scheduled time. To start the first portion im
 toolforge jobs run pairification-first-scan \
   --image 'EXACT_IMAGE_FROM_TOOLFORGE_JOBS_IMAGES' \
   --command pf-scan --mount all --cpu 0.5 --mem 1Gi \
-  --timeout 45000 --retry 0 --no-filelog
+  --timeout 66600 --retry 0 --no-filelog
 ```
 
 It shares the daily budget and scanner lease. Never run the actual scan on the login/bastion host. Monitor `/wikipedia/ru/readyz`, `/wikipedia/ru/stats` and `toolforge jobs logs pairification-first-scan`. Until candidates are found, the JSON endpoint returns `404 NO_CANDIDATES`.
@@ -149,7 +151,7 @@ HTML launcher, not a 302 redirect. It attempts to open the selected article in a
 
 ### Filtering random selection
 
-Both `randomPage` and `randomPageName` accept the optional parameter `issueCountAtLeast`, a positive decimal integer from 1 to 4,294,967,295. For example, `/wikipedia/ru/randomPage?issueCountAtLeast=10` and `/wikipedia/ru/randomPageName?issueCountAtLeast=10` select pending articles with at least ten recorded issues. The count is from the last stored check, not a fresh MediaWiki query. Omitting the parameter retains the original selection behavior. Invalid or repeated values return HTTP 400 (`INVALID_ISSUE_COUNT_AT_LEAST`); an initialized service with no matching candidate returns 404 (`NO_CANDIDATES`). The launcher retains the chosen minimum in its form and permits changing it even if no candidate matches. The same filter works for every enabled edition. Existing token and recheck behavior is unchanged.
+Both `randomPage` and `randomPageName` accept optional inclusive bounds `issueCountAtLeast` (minimum) and `issueCountAtMost` (maximum), each a decimal integer from 1 to 4,294,967,295. For example, `/wikipedia/ru/randomPageName?issueCountAtLeast=3&issueCountAtMost=10` selects pending articles with 3–10 recorded issues, inclusive. Either parameter can be omitted or supplied as an empty string to disable its bound; both empty or omitted preserve the unfiltered selection. Counts are from the last stored check, not a fresh MediaWiki query. Invalid or repeated values return HTTP 400 (`INVALID_ISSUE_COUNT_AT_LEAST` or `INVALID_ISSUE_COUNT_AT_MOST`); a minimum above the maximum returns HTTP 400 (`INVALID_ISSUE_COUNT_RANGE`). An initialized service with no matching candidate returns 404 (`NO_CANDIDATES`), without falling back to unfiltered results. The launcher keeps the chosen bounds editable even when no candidate matches. Filters work for every enabled edition. Existing token and recheck behavior is unchanged.
 
 The filtered lookup uses the covering index `random_candidate_issues` and walks the two disjoint ranges of the existing random-key ring, without a full-table random sort or reading every full page row. Run `init all` once when upgrading an existing installation; it adds the index if absent without resetting data, results or checkpoints. Toolforge's existing `deploy.sh update` runs this initialization.
 

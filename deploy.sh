@@ -132,7 +132,7 @@ cat >"$jobs_file" <<YAML
   mount: all
   cpu: 0.5
   mem: 1Gi
-  timeout: 45000
+  timeout: 66600
   retry: 0
   no-filelog: true
   emails: none
