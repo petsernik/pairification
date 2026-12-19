@@ -206,7 +206,7 @@ class AccountService {
             row=await this.lookup({pageId:Number(row.page_id)});
             if(row?.status!=='pending')return {status:'not_pending'};
             if(explicitTarget!==null&&explicitTarget<=Number(row.page_revision_id))return {status:'diff_outdated'};
-            await this.apiAllowance(`account_check_${this.config.language}_${user.user_id}`,20);
+            await this.apiAllowance(`account_check_${this.config.language}_${user.user_id}`,75);
             await this.apiAllowance('rechecked_pages',this.config.recheckDailyLimit);
             const pageId=Number(row.page_id);
             const [queued]=await this.repo.connection(c=>c.query(`SELECT generation FROM ${this.t.queue} WHERE page_id=?`,[pageId]));

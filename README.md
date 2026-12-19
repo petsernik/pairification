@@ -3,7 +3,9 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.3.2** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.3.3** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+
+Version 0.3.3 raises the daily limit of authenticated page checks from 20 to 75 per account per wiki edition.
 
 Version 0.3.2 raises the daily scan session limits to 18 hours and 7 GiB of compressed XML, with an 18-hour-30-minute job timeout. CPU, memory, analysis and read rates, daily session count and the interval between full scans are unchanged. The random-article launcher adds optional minimum and maximum issue counts and keeps the common footer at the bottom of the viewport on short pages.
 
