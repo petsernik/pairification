@@ -3,7 +3,9 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.3.3** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.3.4** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+
+Version 0.3.4 raises the daily budgets to 600 article rechecks and 1200 MediaWiki API requests.
 
 Version 0.3.3 raises the daily limit of authenticated page checks from 20 to 75 per account per wiki edition.
 
@@ -59,8 +61,8 @@ These are **project settings**, not official Wikimedia limits. See [sources](doc
 | Analysis | Up to 40 pages/s on average, one analyzer process |
 | Reading | Average 1 MiB/s, with short group bursts followed by compensating pauses |
 | Script refresh | At most once per 24 hours including failures |
-| Article rechecks | Up to 10 per batch, 240 per day (shared by HTTP-triggered and scheduled work) |
-| MediaWiki API | Up to 300 requests per day including retries and source checks |
+| Article rechecks | Up to 10 per batch, 600 per day (shared by HTTP-triggered and scheduled work) |
+| MediaWiki API | Up to 1200 requests per day including retries and source checks |
 | API pacing | Sequential, at least 2 s between requests; 5 s after slow requests |
 | Public queue | Up to 1,000 entries per edition; duplicates merged |
 | HTTP | Two concurrent requests, 60 normal requests/minute per web process; static assets and healthz exempt, engine downloads counted |

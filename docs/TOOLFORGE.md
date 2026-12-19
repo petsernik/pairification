@@ -115,8 +115,8 @@ The scanner commits each completed stream and resumes at the saved offset. A cra
 | Concurrent scanners | 1 | DB lease |
 | Script refresh | Once per 24 h | `PAIRIFIER_ENGINE_REFRESH_HOURS` |
 | Rechecks per maintenance | 10 | `PAIRIFIER_RECHECK_LIMIT` |
-| Rechecks per day | 240 | `PAIRIFIER_RECHECK_DAILY_LIMIT` |
-| All API requests per day | 300 | `PAIRIFIER_API_DAILY_LIMIT` |
+| Rechecks per day | 600 | `PAIRIFIER_RECHECK_DAILY_LIMIT` |
+| All API requests per day | 1200 | `PAIRIFIER_API_DAILY_LIMIT` |
 | Minimum request gap | 2,000 ms | `PAIRIFIER_API_GAP_MS` |
 
 When upgrading from 0.3.1, explicitly configured `PAIRIFIER_SCAN_SECONDS` and `PAIRIFIER_SCAN_BYTES` still override the new defaults. Update those Envvars if set, or remove the overrides to use the defaults. Wait for any active scanner to finish before deployment. The existing scan checkpoint and daily session budget are preserved.
