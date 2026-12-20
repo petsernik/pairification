@@ -7,7 +7,7 @@ const { WikiClient, readJson, retryDelay } = require('../src/wiki.cjs');
 const { loadConfig } = require('../src/config.cjs');
 
 const EPOCH = Date.UTC(2026, 10, 21, 0, 0, 0);
-const TITLE = 'User:Petsernik/pairifier.js';
+const TITLE = 'User:Petsernik/pairifier-core.js';
 const META_API = 'https://meta.wikimedia.org/w/api.php';
 const RU_API = 'https://ru.wikipedia.org/w/api.php';
 const config = {

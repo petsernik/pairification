@@ -7,7 +7,7 @@ Platform references were checked on 21 November 2026 (Europe/Moscow); webservice
 
 ## 1. Prerequisites
 
-Obtain Toolforge access and create a tool named `pairification` to use `https://pairification.toolforge.org/`. This archive does not reserve the name. Publish the source in a public Git repository. Node.js 24.x or 26.x is required. Use a version supported by your Toolforge build environment. The analyzer comes from `User:Petsernik/pairifier.js` on Meta-Wiki; by default articles are from Russian Wikipedia. All operational routes are scoped by wiki (`/wikipedia/ru/`). Experimental `en` can be enabled separately; scheduled jobs rotate within shared limits. Analyzer source, SHA-256, script version and API version are stored; a full pass pins the analyzer revision.
+Obtain Toolforge access and create a tool named `pairification` to use `https://pairification.toolforge.org/`. This archive does not reserve the name. Publish the source in a public Git repository. Node.js 24.x or 26.x is required. Use a version supported by your Toolforge build environment. The analyzer comes from `User:Petsernik/pairifier-core.js` on Meta-Wiki; by default articles are from Russian Wikipedia. All operational routes are scoped by wiki (`/wikipedia/ru/`). Experimental `en` can be enabled separately; scheduled jobs rotate within shared limits. Analyzer source, SHA-256, script version and API version are stored; a full pass pins the analyzer revision.
 
 Both the tool and downloaded executable script must have suitable open-source licenses. The tool is `AGPL-3.0-or-later`; see [Sources](SOURCES.md#wiki-script-license). No Wikipedia login credentials are needed; the service never publishes edits.
 

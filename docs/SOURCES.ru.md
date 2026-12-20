@@ -35,7 +35,7 @@
 | [Manual:Maxlag parameter](https://www.mediawiki.org/wiki/Manual:Maxlag_parameter) | `maxlag=5`, обработка ошибки внутри HTTP 200, паузы и `Retry-After`. |
 | [Wikimedia APIs: Rate limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits) | Изменяемые лимиты 2026 года; исключения для WMCS не отменяют эксплуатационные ограничения. |
 | [API:Revisions](https://www.mediawiki.org/wiki/API:Revisions) | Получение `revid`, метаданных и исходника `slots.main` в одной проверяемой ревизии. |
-| [Pairifier Petsernik (Meta-Wiki)](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js) | Адрес исходника (загрузку проверяет сервер при запуске); точное состояние фиксируется его MediaWiki `revision_id`, версией API и SHA-256. |
+| [Ядро Pairifier Petsernik (Meta-Wiki)](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier-core.js) | Адрес исходника (загрузку проверяет сервер при запуске); точное состояние фиксируется его MediaWiki `revision_id`, версией API и SHA-256. |
 
 ## Что не следует выдавать за официальные лимиты
 

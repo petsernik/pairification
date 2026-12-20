@@ -45,7 +45,7 @@ function loadConfig(env = process.env, language = 'ru') {
         accountRefreshDays: 7,
         wikiApi: `${wiki.origin}/w/api.php`,
         scriptApi: 'https://meta.wikimedia.org/w/api.php',
-        scriptTitle: 'User:Petsernik/pairifier.js',
+        scriptTitle: 'User:Petsernik/pairifier-core.js',
         contactUrl: 'https://meta.wikimedia.org/wiki/User:Petsernik',
         // Relative roots follow the installation, not the invoking shell.
         dumpsRoot: path.resolve(__dirname, '..', env[`PAIRIFIER_DUMPS_ROOT${suffix}`] || `/public/dumps/public/${wiki.database}`),

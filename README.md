@@ -3,7 +3,9 @@
 
 **English** | [Русский](README.ru.md)
 
-Version **0.3.4** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js); the project does not maintain a second copy of the checking rules.
+Version **0.3.5** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier-core.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier-core.js); the project does not maintain a second copy of the checking rules.
+
+Version 0.3.5 loads the standalone Pairifier core from Meta-Wiki.
 
 Version 0.3.4 raises the daily budgets to 600 article rechecks and 1200 MediaWiki API requests.
 
@@ -182,7 +184,7 @@ Illustrative JSON response:
 }
 ```
 
-No upstream request or reservation is made. The indexed random key avoids full-table `ORDER BY RAND()` but does not guarantee equal probabilities. Multiple users may receive the same article. `editUrl` URL-encodes the title. `revisionId` identifies the article revision; `analyzerRevisionId` identifies the Meta-Wiki script revision used. `activeAnalyzerRevisionId` can be newer. `needsRecheck` indicates a dump result or outdated analyzer; `false` does not guarantee currentness.
+No upstream request or reservation is made. The indexed random key avoids full-table `ORDER BY RAND()` but does not guarantee equal probabilities. Multiple users may receive the same article. `editUrl` URL-encodes the title. `revisionId` identifies the article revision; `analyzerRevisionId` identifies the Meta-Wiki analyzer revision used (the standalone core since 0.3.5). `activeAnalyzerRevisionId` can be newer. `needsRecheck` indicates a dump result or outdated analyzer; `false` does not guarantee currentness.
 
 ### POST `/wikipedia/ru/recheckPage`
 

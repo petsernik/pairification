@@ -35,7 +35,7 @@ References were checked on 21 November 2026 (Europe/Moscow). These primary sourc
 | [Maxlag](https://www.mediawiki.org/wiki/Manual:Maxlag_parameter) | `maxlag=5`, errors inside HTTP 200, pauses and `Retry-After` |
 | [API rate limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits) | Changing limits; WMCS exemptions do not remove operational constraints |
 | [API revisions](https://www.mediawiki.org/wiki/API:Revisions) | `revid`, metadata, exact `slots.main` content |
-| [Pairifier on Meta-Wiki](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier.js) | Analyzer source; exact accepted revision, API version and SHA-256 stored |
+| [Pairifier core on Meta-Wiki](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier-core.js) | Analyzer source; exact accepted revision, API version and SHA-256 stored |
 
 ## Not official limits
 

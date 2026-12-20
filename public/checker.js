@@ -234,7 +234,7 @@
             const painted=paint(job.text,blocks,true);
             busy(false);showResult();
             metadata=data.metadata;renderEngine();
-            revisionLink.href=`https://meta.wikimedia.org/w/index.php?title=User:Petsernik/pairifier.js&oldid=${data.metadata.revisionId}`;
+            revisionLink.href=`https://meta.wikimedia.org/wiki/Special:PermanentLink/${data.metadata.revisionId}`;
             revisionLink.hidden=false;
             await painted;
         }catch{if(job.serial===generation)failed(job,'CHECK_FAILED');}
