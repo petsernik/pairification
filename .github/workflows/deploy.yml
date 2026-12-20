@@ -1,0 +1,128 @@
+name: Deploy to Toolforge
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Force rebuild and restart
+        type: boolean
+        default: false
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions:
+  contents: read
+  statuses: write
+
+concurrency:
+  group: pairification-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Deploy Pairification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLS_DEPLOY_TOKEN: ${{ secrets.TOOLS_DEPLOY_TOKEN }}
+          FORCE_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CONTEXT="toolforge/deployed"
+          REPO="$GITHUB_REPOSITORY"
+          SHA="$GITHUB_SHA"
+
+          STATUS=$(gh api "repos/$REPO/commits/$SHA/status" \
+            --jq '[.statuses[] | select(.context == "toolforge/deployed")][0].state // ""')
+
+          if [[ "$STATUS" == "success" && "$FORCE_DEPLOY" != "true" ]]; then
+            echo "This commit is already deployed."
+            exit 0
+          fi
+
+          MAIN_SHA=$(gh api "repos/$REPO/commits/main" --jq '.sha')
+
+          if [[ "$MAIN_SHA" != "$SHA" ]]; then
+            echo "A newer commit is available. Deployment deferred."
+            exit 0
+          fi
+
+          if [[ -z "$TOOLS_DEPLOY_TOKEN" ]]; then
+            echo "TOOLS_DEPLOY_TOKEN repository secret is missing."
+            exit 1
+          fi
+
+          SCAN=$(curl --fail --silent --show-error \
+            --max-time 30 \
+            "https://pairification.toolforge.org/wikipedia/ru/scanSession")
+
+          ACTIVE=$(jq -r 'if (.active | type) == "boolean" then .active else error("Invalid scan status") end' <<< "$SCAN")
+
+          case "$ACTIVE" in
+            true)
+              echo "Dump scanning is active. Deployment deferred."
+              exit 0
+              ;;
+            false)
+              echo "No active scan. Deployment allowed."
+              ;;
+            *)
+              echo "Unable to determine scan status."
+              exit 1
+              ;;
+          esac
+
+          BASE="https://api.svc.toolforge.org/components/v1/tool/pairification/deployment"
+          URL="${BASE}?token=${TOOLS_DEPLOY_TOKEN}"
+
+          if [[ "$FORCE_DEPLOY" == "true" ]]; then
+            URL="${URL}&force-build=true&force-run=true"
+          fi
+
+          RESPONSE=$(curl --fail --silent --show-error \
+            --max-time 60 -X POST "$URL")
+
+          ID=$(jq -er '.data.deploy_id' <<< "$RESPONSE")
+          echo "Deployment ID: $ID"
+
+          for ((i=0; i<90; i++)); do
+            RESPONSE=$(curl --fail --silent --show-error \
+              --max-time 30 "${BASE}/${ID}?token=${TOOLS_DEPLOY_TOKEN}")
+
+            STATUS=$(jq -er '.data.status' <<< "$RESPONSE")
+            echo "Deployment status: $STATUS"
+            case "$STATUS" in
+              successful)
+                MAIN_SHA=$(gh api "repos/$REPO/commits/main" --jq '.sha')
+                if [[ "$MAIN_SHA" == "$SHA" ]]; then
+                  gh api --method POST \
+                    "repos/$REPO/statuses/$SHA" \
+                    -f state=success \
+                    -f context="$CONTEXT" \
+                    -f description="Successfully deployed to Toolforge" \
+                    >/dev/null
+                fi
+
+                echo "Deployment successful."
+                exit 0
+                ;;
+              pending|running)
+                sleep 10
+                ;;
+              *)
+                echo "Deployment failed: $STATUS"
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "Deployment monitoring timed out."
+          exit 1
