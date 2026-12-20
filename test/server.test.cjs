@@ -200,6 +200,21 @@ test('health check is cheap, readiness reflects initialized analyzer, stats are 
   assert.equal((await jsonRequest(unready.base, '/wikipedia/ru/readyz')).status, 503);
 });
 
+test('scan session status is current, read-only and fails closed on database errors', async t => {
+  let active = true;
+  const {base, calls} = await serve(t, {scanSessionActive: async () => active});
+  const path = '/wikipedia/ru/scanSession';
+  const first = await jsonRequest(base, path);
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body, {active: true});
+  assert.equal(first.headers.get('cache-control'), 'no-store');
+  active = false;
+  assert.deepEqual((await jsonRequest(base, path)).body, {active: false});
+  assert.deepEqual(calls.map(call => call.name), ['scanSessionActive', 'scanSessionActive']);
+  const unavailable = await serve(t, {scanSessionActive: async () => {throw new Error('DB unavailable');}});
+  assert.equal((await jsonRequest(unavailable.base, path)).status, 503);
+});
+
 test('at most two requests can be waiting on database work', async (t) => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });

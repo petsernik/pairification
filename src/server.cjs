@@ -224,7 +224,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
     const routes=language=>{
         const base=`/wikipedia/${language}`;
         return {wiki:wikipedia(language).database,randomPage:`${base}/randomPage`,randomPageName:`${base}/randomPageName`,
-            recheckPage:`${base}/recheckPage`,stats:`${base}/stats`,statsJson:`${base}/stats.json`,readyz:`${base}/readyz`,register:`${base}/register`,login:`${base}/login`,account:`${base}/account`,leaderboard:`${base}/leaderboard`,accountPageStatus:`${base}/account/pageStatus`,accountCheckPage:`${base}/account/checkPage`};
+            recheckPage:`${base}/recheckPage`,stats:`${base}/stats`,statsJson:`${base}/stats.json`,readyz:`${base}/readyz`,scanSession:`${base}/scanSession`,register:`${base}/register`,login:`${base}/login`,account:`${base}/account`,leaderboard:`${base}/leaderboard`,accountPageStatus:`${base}/account/pageStatus`,accountCheckPage:`${base}/account/checkPage`};
     };
     const server=http.createServer({maxHeaderSize:8192},async(req,res)=>{
         let path,ui,params,filters={minimum:null,maximum:null};
@@ -315,6 +315,9 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
             if(req.method==='GET' && route==='readyz') {
                 const revision=await repository.state('active_engine');
                 send(res,revision?200:503,{ready:Boolean(revision),language,analyzerRevisionId:revision});return;
+            }
+            if(req.method==='GET' && route==='scanSession') {
+                send(res,200,{active:await repository.scanSessionActive()});return;
             }
             if(req.method==='GET' && ['stats','stats.json'].includes(route)) {
                 const cached=await cachedStats(language,repository);

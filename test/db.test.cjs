@@ -44,6 +44,22 @@ test('DB closes a real operation scope after returning a result', async t => {
     assert.deepEqual(conn.events, ['query', 'end']);
 });
 
+test('scan session status reads the shared unexpired scan lease', async t => {
+    let active = 1;
+    const queries = [];
+    const conn = fakeConnection({query: async sql => {
+        queries.push(sql);
+        return [{active}];
+    }});
+    mockConnector(t, async () => conn);
+    const repo = new Repository(config());
+    assert.equal(await repo.scanSessionActive(), true);
+    active = 0;
+    assert.equal(await repo.scanSessionActive(), false);
+    assert.match(queries[1], /FROM pf_leases\s+WHERE lease_name = 'scan' AND expires_at > UTC_TIMESTAMP\(\)/);
+    assert.deepEqual(conn.events, ['end', 'end']);
+});
+
 test('DB closes after query or callback failure, without an idle connection', async t => {
     const error = new Error('query failed');
     const conn = fakeConnection({ query: async () => { throw error; } });

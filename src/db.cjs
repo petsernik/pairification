@@ -113,6 +113,17 @@ class Repository {
     }
 
     async renewLease(lease) { return this.transaction(c => this.assertLease(c, lease)); }
+
+    async scanSessionActive() {
+        return this.connection(async c => {
+            const [row] = await c.query(`SELECT EXISTS(
+                SELECT 1 FROM pf_leases
+                WHERE lease_name = 'scan' AND expires_at > UTC_TIMESTAMP()
+            ) AS active`);
+            return Number(row.active) === 1;
+        });
+    }
+
     async releaseLease(lease, cooldownMs = 0) {
         // Keep a short expiry barrier between different maintenance processes.
         // Round upward because the lease timestamps have second precision.
