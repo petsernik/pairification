@@ -1,0 +1,44 @@
+config_version: v1
+
+source_url: https://raw.githubusercontent.com/petsernik/pairification/main/toolforge.yaml
+
+defaults:
+  alerts:
+    notify: false
+
+components:
+  webservice:
+    component_type: webservice
+    build:
+      repository: https://github.com/petsernik/pairification.git
+      ref: main
+    run:
+      command: web
+      port: 8000
+      cpu: 250m
+      memory: 512Mi
+      mount: none
+
+  pairification-maintain:
+    component_type: scheduled
+    build:
+      reuse_from: webservice
+    run:
+      command: pf-maintain
+      schedule: '@hourly'
+      mount: none
+      timeout: 600
+      filelog: false
+
+  pairification-scan:
+    component_type: scheduled
+    build:
+      reuse_from: webservice
+    run:
+      command: pf-scan
+      schedule: '@daily'
+      cpu: 500m
+      memory: 1Gi
+      mount: all
+      timeout: 66600
+      filelog: false
