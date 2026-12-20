@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Pairifier for Wikimedia Toolforge
 
+[![Deploy to Toolforge](https://github.com/petsernik/pairification/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/petsernik/pairification/actions/workflows/deploy.yml)
+
 **English** | [Русский](README.ru.md)
 
 Version **0.3.5** checks arbitrary text and provides random Wikipedia articles in which Pairifier has detected pairing errors. The analyzer is downloaded from [`User:Petsernik/pairifier-core.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier-core.js); the project does not maintain a second copy of the checking rules.

@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Парофикатор для Wikimedia Toolforge
 
+[![Развёртывание на Toolforge](https://github.com/petsernik/pairification/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/petsernik/pairification/actions/workflows/deploy.yml)
+
 [English](README.md) | **Русский**
 
 Готовый исходный проект **0.3.5** для проверки произвольного текста и получения случайной статьи русской Википедии, в которой Скрипт-Парофикатор нашёл нарушение парности. Проверяющий алгоритм загружается прямо со страницы **[`User:Petsernik/pairifier-core.js`](https://meta.wikimedia.org/wiki/User:Petsernik/pairifier-core.js)**. Проект не содержит второй копии его правил.
