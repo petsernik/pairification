@@ -25,14 +25,18 @@ function harness({registered=false,language='ru'}={}) {
         if(sql.startsWith(`UPDATE pf_${language}_accounts SET visible`)){user.visible=p[0];return [];}
         if(sql.startsWith(`SELECT * FROM pf_${language}_pages`))return page&&(p[0]===page.page_id||p[0]===page.title)?[{...page}]:[];
         if(sql.startsWith(`SELECT generation FROM pf_${language}_queue`))return [];
-        if(sql.startsWith(`SELECT user_id FROM pf_${language}_credits`))return credits.has(p[0])?[{user_id:credits.get(p[0])}]:[];
         if(sql.startsWith(`UPDATE pf_${language}_accounts SET warnings`)){Object.assign(user,{warnings:p[0],banned:p[1],last_violation_page:p[3],last_violation_revision:p[4],last_violation_request:p[5],last_violation_at:NOW});if(p[2])user.token_hash=null;return [];}
         if(sql.startsWith('SELECT COALESCE(e.username'))return user?.visible&&!user.banned?[{username:user.username,fixed:[...credits.values()].filter(id=>id===user.user_id).length}]:[];
         if(sql.startsWith('SELECT COUNT(*) AS total'))return [{total:credits.size}];
         if(sql.startsWith(`DELETE FROM pf_${language}_eligible_users`)){eligible=[];return [];}
         throw new Error('Unexpected SQL: '+sql);
     },async batch(sql,rows){if(!sql.startsWith(`INSERT INTO pf_${language}_eligible_users`))throw Error(sql);eligible.push(...rows.map(([user_id,username])=>({user_id,username})));}};
-    const repo={config,connection:fn=>fn(conn),transaction:fn=>fn(conn),acquireLease:async()=>({owner:'test'}),releaseLease:async()=>{},assertLease:async()=>{},renewLease:async()=>{},budget:async()=>true,engine:async()=>({revision_id:9,source:'fixture'}),state:async key=>states.get(key),setState:async(key,value)=>states.set(key,value),async putResults(c,[r]){if(page.status==='pending'&&r.status==='resolved'&&!credits.has(r.pageId))credits.set(r.pageId,r.creditedUserId??null);page={...page,status:r.status,page_revision_id:r.pageRevisionId,issue_count:r.issueCount};}};
+    const repo={config,connection:fn=>fn(conn),transaction:fn=>fn(conn),acquireLease:async()=>({owner:'test'}),releaseLease:async()=>{},assertLease:async()=>{},renewLease:async()=>{},budget:async()=>true,engine:async()=>({revision_id:9,source:'fixture'}),state:async key=>states.get(key),setState:async(key,value)=>states.set(key,value),async putResults(c,[r]){
+        const newCredit=page.status==='pending'&&r.status==='resolved'&&!credits.has(r.pageId);
+        if(newCredit)credits.set(r.pageId,r.creditedUserId??null);
+        page={...page,status:r.status,page_revision_id:r.pageRevisionId,issue_count:r.issueCount};
+        return new Set(newCredit?[r.pageId]:[]);
+    }};
     const service=new AccountService(config,repo,{wikiFactory:()=>wiki,analyzerFactory:async()=>({check:async s=>({balanced:s==='clean',issueCount:s==='clean'?0:1,lines:[]}),close:async()=>{}}),now:()=>Date.parse(NOW)+60000});
     return {service,repo,wiki,requests,credits,challenges,states,get user(){return user;},get page(){return page;},get eligible(){return eligible;}};
 }

@@ -72,6 +72,30 @@ class Repository {
         // Identifier is restricted by loadConfig; values elsewhere are parameters.
         await this.connection(c => c.query(`CREATE DATABASE IF NOT EXISTS \`${db.database}\` CHARACTER SET utf8mb4`), true);
         await this.connection(async c => { for (const statement of schemaFor(this.config.language || 'ru')) await c.query(statement); });
+        await this.migrateCredits();
+        // Import only pre-credit rows. Later resolved revisions must not add credits.
+        await this.connection(c => c.query(`INSERT IGNORE INTO ${this.tables.credits}(page_id,user_id,revision_id)
+            SELECT p.page_id,NULL,p.page_revision_id FROM ${this.tables.pages} p
+            WHERE p.status='resolved' AND NOT EXISTS (
+                SELECT 1 FROM ${this.tables.credits} cr WHERE cr.page_id=p.page_id
+            )`));
+    }
+
+    async migrateCredits() {
+        const { credits, pages } = this.tables;
+        await this.connection(async c => {
+            const migrated = async () => (await c.query(`SHOW INDEX FROM ${credits} WHERE Key_name='PRIMARY'`))
+                .some(key => key.Column_name === 'episode_revision_id');
+            if (await migrated()) return;
+            const [lock] = await c.query('SELECT GET_LOCK(CONCAT(DATABASE(), ?), 20) AS acquired', [`:${credits}`]);
+            // The connection owns the advisory lock and releases it when closed.
+            if (Number(lock.acquired) !== 1) throw new Error('Timed out waiting for the correction credit migration');
+            if (await migrated()) return;
+            await c.query(`ALTER TABLE ${pages} ADD COLUMN IF NOT EXISTS credit_episode_revision_id BIGINT UNSIGNED NOT NULL DEFAULT 0`);
+            await c.query(`ALTER TABLE ${credits}
+                ADD COLUMN IF NOT EXISTS episode_revision_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                DROP PRIMARY KEY, ADD PRIMARY KEY (page_id, episode_revision_id)`);
+        });
     }
 
     async state(key) {
@@ -176,7 +200,8 @@ class Repository {
     }
 
     async putResults(c, results) {
-        if (!results.length) return;
+        const credited = new Set();
+        if (!results.length) return credited;
         if (new Set(results.map(r=>r.pageId)).size !== results.length) throw new Error('Duplicate page IDs in one results batch');
         // Lock in increasing primary-key order to avoid deadlock with the rechecker.
         const sorted = [...results].sort((a,b) => a.pageId - b.pageId);
@@ -190,27 +215,34 @@ class Repository {
             // Store candidates and their later tombstones, not millions of clean pages.
             if (!old && item.status !== 'pending') continue;
             if (!shouldAccept(old, item)) continue;
+            // Reanalysis of the same article revision keeps the existing episode.
+            const episode = old?.status === 'resolved' && item.status === 'pending' &&
+                Number(item.pageRevisionId) > Number(old.page_revision_id)
+                ? item.pageRevisionId : old?.credit_episode_revision_id ?? 0;
             if (old?.status === 'pending' && item.status === 'resolved') {
-                credits.push([item.pageId,item.creditedUserId ?? null,item.pageRevisionId]);
+                credits.push([item.pageId,episode,item.creditedUserId ?? null,item.pageRevisionId]);
             }
             inserts.push([
                 item.pageId, item.title, item.pageRevisionId, item.engineRevisionId,
                 item.status, item.issueCount, json(item.lines || []), item.origin,
-                item.origin === 'live' ? 1 : 0, Math.random()
+                item.origin === 'live' ? 1 : 0, Math.random(), episode
             ]);
         }
         if (inserts.length) {
             await c.batch(`INSERT INTO ${this.tables.pages}
-                (page_id,title,page_revision_id,engine_revision_id,status,issue_count,issue_lines,origin,checked_at,live_checked_at,random_key)
-                VALUES (?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),IF(?=1,UTC_TIMESTAMP(),NULL),?)
+                (page_id,title,page_revision_id,engine_revision_id,status,issue_count,issue_lines,origin,checked_at,live_checked_at,random_key,credit_episode_revision_id)
+                VALUES (?,?,?,?,?,?,?,?,UTC_TIMESTAMP(),IF(?=1,UTC_TIMESTAMP(),NULL),?,?)
                 ON DUPLICATE KEY UPDATE title=VALUES(title),page_revision_id=VALUES(page_revision_id),
                 engine_revision_id=VALUES(engine_revision_id),status=VALUES(status),issue_count=VALUES(issue_count),
                 issue_lines=VALUES(issue_lines),origin=VALUES(origin),checked_at=VALUES(checked_at),
-                live_checked_at=COALESCE(VALUES(live_checked_at),live_checked_at)`, inserts);
+                live_checked_at=COALESCE(VALUES(live_checked_at),live_checked_at),
+                credit_episode_revision_id=VALUES(credit_episode_revision_id)`, inserts);
         }
-        // Same transaction as the accepted transition; one lifetime credit per article.
-        // A dump or unauthenticated recheck cannot name a fixer.
-        for (const credit of credits) await c.query(`INSERT IGNORE INTO pf_${this.config.language || 'ru'}_credits(page_id,user_id,revision_id) VALUES (?,?,?)`,credit);
+        for (const credit of credits) {
+            const result = await c.query(`INSERT IGNORE INTO ${this.tables.credits}(page_id,episode_revision_id,user_id,revision_id) VALUES (?,?,?,?)`,credit);
+            if (result.affectedRows === 1) credited.add(credit[0]);
+        }
+        return credited;
     }
 
     async liveResult(result, lease, queueGeneration = 0) {

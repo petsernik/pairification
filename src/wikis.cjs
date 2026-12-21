@@ -21,7 +21,7 @@ function enabledLanguages(env = process.env) {
 }
 function tablesFor(language = 'ru') {
     wikipedia(language);
-    return Object.freeze(Object.fromEntries(['state','engines','pages','queue','scans'].map(name => [name, `pf_${language}_${name}`])));
+    return Object.freeze(Object.fromEntries(['state','engines','pages','queue','scans','credits'].map(name => [name, `pf_${language}_${name}`])));
 }
 function pairifierUrl(language, title) {
     const wiki = wikipedia(language);

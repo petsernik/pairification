@@ -60,6 +60,40 @@ test('scan session status reads the shared unexpired scan lease', async t => {
     assert.deepEqual(conn.events, ['end', 'end']);
 });
 
+test('newer article revisions open a new credit episode while reanalysis and retries keep the old one', async () => {
+    const repo = new Repository(config());
+    const credits = new Map([['10:0',[10,0,7,100]]]);
+    let page = {page_id:10,page_revision_id:100,engine_revision_id:1,status:'resolved',origin:'live',credit_episode_revision_id:0};
+    const conn = {
+        async query(sql, values) {
+            if (sql.startsWith('SELECT *')) return [page];
+            assert.match(sql,/^INSERT IGNORE INTO pf_ru_credits\(page_id,episode_revision_id,user_id,revision_id\)/);
+            const key = `${values[0]}:${values[1]}`;
+            if (credits.has(key)) return {affectedRows:0};
+            credits.set(key,values);
+            return {affectedRows:1};
+        },
+        async batch(sql, [[pageId,,revision,engine,status,,,origin,,,episode]]) {
+            assert.match(sql,/credit_episode_revision_id=VALUES\(credit_episode_revision_id\)/);
+            page = {page_id:pageId,page_revision_id:revision,engine_revision_id:engine,status,origin,credit_episode_revision_id:episode};
+        }
+    };
+    const save = (pageRevisionId,engineRevisionId,status,creditedUserId) => repo.putResults(conn,[{
+        pageId:10,title:'Example',pageRevisionId,engineRevisionId,status,issueCount:status==='pending'?1:0,
+        origin:'dump',creditedUserId
+    }]);
+    await save(100,2,'pending');
+    assert.equal(page.credit_episode_revision_id,0);
+    assert.deepEqual(await save(100,3,'resolved'),new Set());
+    await save(110,3,'pending');
+    await save(111,3,'pending');
+    assert.equal(page.credit_episode_revision_id,110);
+    assert.deepEqual(await save(112,3,'resolved',8),new Set([10]));
+    assert.deepEqual(await save(112,3,'resolved',9),new Set());
+    await save(111,3,'pending');
+    assert.deepEqual([...credits.values()],[[10,0,7,100],[10,110,8,112]]);
+});
+
 test('DB closes after query or callback failure, without an idle connection', async t => {
     const error = new Error('query failed');
     const conn = fakeConnection({ query: async () => { throw error; } });

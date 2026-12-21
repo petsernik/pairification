@@ -305,12 +305,11 @@ class AccountService {
                     if(!currentUser||currentUser.banned||currentUser.token_hash!==digest(credential))fail(401,'LOGIN_REQUIRED');
                     const [current]=await c.query(`SELECT * FROM ${this.t.pages} WHERE page_id=? FOR UPDATE`,[pageId]);
                     if(!current||current.status!=='pending'||!shouldAccept(current,result))return {status:'superseded'};
-                    const [previousCredit]=await c.query(`SELECT user_id FROM ${this.t.credits} WHERE page_id=?`,[pageId]);
-                    if(verified)result.creditedUserId=Number(user.user_id);
-                    await this.repo.putResults(c,[result]);
+                    if(Number(current.credit_episode_revision_id??0)!==Number(row.credit_episode_revision_id??0))return {status:'superseded'};
+                    const credited=await this.repo.putResults(c,[verified?{...result,creditedUserId:userId}:result]);
                     // Consume only the queue generation observed before the check.
                     if(queued)await c.query(`DELETE FROM ${this.t.queue} WHERE page_id=? AND generation=?`,[pageId,Number(queued.generation)]);
-                    return {status:result.status,issueCount:result.issueCount,credit:result.status==='resolved'?(previousCredit?'already_counted':verified?'verified':'anonymous'):null,...(correction?{correction}:{})};
+                    return {status:result.status,issueCount:result.issueCount,credit:result.status==='resolved'?(!credited.has(pageId)?'already_counted':verified?'verified':'anonymous'):null,...(correction?{correction}:{})};
                 });
             }finally{await analyzer.close();}
         });

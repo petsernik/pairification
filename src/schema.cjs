@@ -20,6 +20,7 @@ return [
  issue_count INT UNSIGNED NOT NULL, issue_lines TEXT NOT NULL,
  origin ENUM('dump','live') NOT NULL, checked_at DATETIME NOT NULL,
  live_checked_at DATETIME NULL, last_requested_at DATETIME NULL,
+ credit_episode_revision_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
  random_key DOUBLE NOT NULL,
  KEY random_candidate (status, random_key),
  KEY recheck_order (status, checked_at)
@@ -66,14 +67,13 @@ return [
  KEY expires_key(expires_at), KEY user_key(user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 `CREATE TABLE IF NOT EXISTS pf_${language}_credits (
- page_id BIGINT UNSIGNED NOT NULL PRIMARY KEY, user_id BIGINT UNSIGNED NULL,
+ page_id BIGINT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NULL,
+ episode_revision_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
  revision_id BIGINT UNSIGNED NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY (page_id, episode_revision_id),
  KEY credit_user(user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 `ALTER TABLE ${t.pages} ADD INDEX IF NOT EXISTS account_title(title)`,
-// Idempotent: old resolved articles have unknown authorship.
-`INSERT IGNORE INTO pf_${language}_credits(page_id,user_id,revision_id)
- SELECT page_id,NULL,page_revision_id FROM ${t.pages} WHERE status='resolved'`,
 `CREATE TABLE IF NOT EXISTS pf_leases (
  lease_name VARCHAR(64) NOT NULL PRIMARY KEY, owner CHAR(36) NOT NULL,
  expires_at DATETIME NOT NULL

@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const mariadb = require('mariadb');
 const { Repository } = require('../src/db.cjs');
+const { AccountService } = require('../src/accounts.cjs');
 
 const socket = process.env.PF_TEST_MARIADB_SOCKET;
 const enabled = Boolean(socket && process.env.PF_TEST_MARIADB_ALLOW_DDL === 'yes');
@@ -61,18 +62,39 @@ test('real MariaDB: transactions, monotonic results, generation fencing and budg
         assert.equal(actual.origin, 'live');
     });
 
-    await t.test('credits preserve anonymity, never duplicate an article, and survive initialization', async () => {
-        const getCredit = pageId => repo.connection(async c => (await c.query('SELECT user_id, revision_id FROM pf_ru_credits WHERE page_id=?', [pageId]))[0]);
-        assert.deepEqual({...await getCredit(10)}, {user_id:null, revision_id:110});
-        await save(result(707,7070), result(708,7080));
+    await t.test('migrates old credits and awards exactly one credit for each observed recurrence', async () => {
+        const credits = pageId => repo.connection(c => c.query(
+            'SELECT episode_revision_id,user_id,revision_id FROM pf_ru_credits WHERE page_id=? ORDER BY episode_revision_id', [pageId]));
+        await save(result(707,7070),result(708,7080));
         await save({...result(707,7071,1,'resolved','live'),creditedUserId:7},result(708,7081,1,'unavailable','live'));
-        assert.equal((await getCredit(707)).user_id,7);
-        assert.equal(await getCredit(708),undefined);
-        await save(result(707,7072));
-        await save({...result(707,7073,1,'resolved','live'),creditedUserId:8});
+        // Recreate the 0.3.5 key and columns, with the original credited rows intact.
+        await repo.connection(async c => {
+            await c.query('ALTER TABLE pf_ru_credits DROP PRIMARY KEY, DROP COLUMN episode_revision_id, ADD PRIMARY KEY (page_id)');
+            await c.query('ALTER TABLE pf_ru_pages DROP COLUMN credit_episode_revision_id');
+        });
+        await concurrent([repo.migrateCredits(), repo.migrateCredits()]);
+        assert.deepEqual(await credits(10), [{episode_revision_id:0,user_id:null,revision_id:110}]);
+        assert.deepEqual(await credits(707), [{episode_revision_id:0,user_id:7,revision_id:7071}]);
+        assert.deepEqual(await credits(708), []);
+
+        await save(result(707,7071,2));
+        assert.deepEqual(await save(result(707,7071,3,'resolved')), new Set());
+        await save(result(707,7072,3),result(708,7082,3));
+        await save(result(707,7073,3));
+        const fixed = {...result(707,7074,3,'resolved','live'),creditedUserId:8};
+        const attempts = await concurrent([save(fixed), save(fixed)]);
+        assert.equal(attempts.filter(attempt => attempt.has(707)).length,1);
+        await save(result(707,7075,3,'resolved'));
         await repo.initialize();
-        assert.equal((await getCredit(707)).user_id,7);
-        assert.equal((await getCredit(707)).revision_id,7071);
+        assert.deepEqual(await credits(707), [
+            {episode_revision_id:0,user_id:7,revision_id:7071},
+            {episode_revision_id:7072,user_id:8,revision_id:7074}
+        ]);
+        await repo.connection(c => c.query("INSERT INTO pf_ru_accounts(user_id,username,visible) VALUES (7,'First',1),(8,'Second',1)"));
+        const accounts = new AccountService({...cfg,language:'ru'},repo);
+        assert.deepEqual(await accounts.leaderboard(), {
+            users:[{username:'First',fixed:1},{username:'Second',fixed:1}], anonymous:1, total:3
+        });
     });
 
     await t.test('same text with a newer analyzer may find a new issue; older analyzer cannot overwrite it', async () => {

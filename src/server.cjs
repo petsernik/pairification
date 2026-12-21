@@ -395,9 +395,10 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
     return server;
 }
 
-if(require.main===module) {
+async function main() {
     const config=loadConfig();
     const repositories=new Map(config.languages.map(language=>[language,new Repository(loadConfig(process.env,language))]));
+    for(const repository of repositories.values()) await repository.migrateCredits();
     const {maintain}=require('./jobs.cjs');
     const server=createServer(config,repositories,{runImmediate:(language,options)=>
         maintain(loadConfig(process.env,language),repositories.get(language),options)});
@@ -409,5 +410,10 @@ if(require.main===module) {
     };
     process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
 }
+
+if(require.main===module) main().catch(error=>{
+    console.error(JSON.stringify({event:'startup_failed',code:String(error.code||error.name)}));
+    process.exitCode=1;
+});
 
 module.exports={createServer,requestBody};

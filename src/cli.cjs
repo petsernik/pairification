@@ -21,7 +21,9 @@ async function main() {
             abort.signal.throwIfAborted();
             log('scheduled_scan_language',{language});
             const config=loadConfig(process.env,language);
-            try { return await scan(config,new Repository(config),{signal:abort.signal}); }
+            const repository=new Repository(config);
+            await repository.migrateCredits();
+            try { return await scan(config,repository,{signal:abort.signal}); }
             catch(error) {
                 if(error.code!=='NO_COMPLETED_DUMP') throw error;
                 log('scheduled_scan_no_completed_dump',{language});
@@ -54,7 +56,9 @@ async function main() {
             const language=order[i], config=loadConfig(process.env,language);
             if(i) await sleep(Math.max(5000,config.apiGapMs)+2000,undefined,{signal:abort.signal});
             log('scheduled_maintenance_language',{language});
-            const result=await maintain(config,new Repository(config),{signal:abort.signal});
+            const repository=new Repository(config);
+            await repository.migrateCredits();
+            const result=await maintain(config,repository,{signal:abort.signal});
             if(result.skipped) {
                 if(target==='auto') {log('scheduled_maintenance_deferred',{language});return;}
                 throw new Error(`Maintenance for ${language} is already running or cooling down`);
@@ -72,11 +76,13 @@ async function main() {
         console.log('PAIRIFIER_INIT_OK');
         break;
     case 'maintain': {
+        await repository.migrateCredits();
         const result=await maintain(config,repository,{signal:abort.signal});
         if(!result.skipped) console.log('PAIRIFIER_MAINTAIN_OK');
         break;
     }
     case 'scan':
+        await repository.migrateCredits();
         await scan(config,repository,{signal:abort.signal});
         break;
     case 'refresh-users': {

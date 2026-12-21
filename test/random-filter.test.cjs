@@ -52,7 +52,10 @@ test('initialization adds idempotent, language-scoped indexes to existing pages'
         const alter=statements.filter(q=>q.startsWith('ALTER TABLE'));
         assert.deepEqual(alter,[`ALTER TABLE pf_${language}_pages ADD INDEX IF NOT EXISTS random_candidate_issues (status, random_key, issue_count)`,`ALTER TABLE pf_${language}_pages ADD INDEX IF NOT EXISTS account_title(title)`]);
         const repo=new Repository({language,db:{user:'pf_test',database:'pf_test__db'}});const calls=[];
-        repo.connection=fn=>fn({query:async sql=>{calls.push(sql);}});
+        repo.connection=fn=>fn({query:async sql=>{
+            calls.push(sql);
+            if(sql.startsWith('SHOW INDEX')) return [{Column_name:'page_id'},{Column_name:'episode_revision_id'}];
+        }});
         await repo.initialize();await repo.initialize();
         assert.equal(calls.filter(q=>q===alter[0]).length,2);
         assert.ok(!calls.some(q=>/^(?:DROP|TRUNCATE|DELETE|UPDATE)\b/i.test(q)));

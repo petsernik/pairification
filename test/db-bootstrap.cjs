@@ -41,7 +41,13 @@ async function main() {
     await enRepository.putResults(connection, [{...result(10, 300),title:'English test'}]);
     output.push("INSERT INTO assertions VALUES ((SELECT COUNT(*)=1 FROM pf_en_pages WHERE page_id=10 AND page_revision_id=300));");
     output.push('INSERT INTO assertions VALUES ((SELECT page_revision_id=100 FROM pf_ru_pages WHERE page_id=10));');
-    connection.query = async () => [{ page_id: 10, page_revision_id: 100, engine_revision_id: 1, origin: 'dump', status: 'pending' }];
+    connection.query = async (query, values) => {
+        if (query.startsWith('INSERT IGNORE')) {
+            output.push(format(query, values));
+            return {affectedRows: 1};
+        }
+        return [{ page_id: 10, page_revision_id: 100, engine_revision_id: 1, origin: 'dump', status: 'pending' }];
+    };
     await repository.putResults(connection, [result(10, 110, 'resolved', 'live')]);
     output.push("INSERT INTO assertions VALUES ((SELECT page_revision_id=110 AND status='resolved' AND live_checked_at IS NOT NULL FROM pf_ru_pages WHERE page_id=10));");
     output.push('START TRANSACTION;');
