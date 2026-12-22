@@ -14,7 +14,7 @@ function wikipedia(language) {
 function enabledLanguages(env = process.env) {
     const languages = (env.PAIRIFIER_LANGUAGES || 'ru').split(',').map(v => v.trim());
     if (!languages.length || !languages.includes('ru') || new Set(languages).size !== languages.length) {
-        throw new Error('PAIRIFIER_LANGUAGES must contain ru and no duplicates');
+        throw Object.assign(new Error('PAIRIFIER_LANGUAGES must contain ru and no duplicates'), {code:'INVALID_PAIRIFIER_LANGUAGES'});
     }
     for (const language of languages) wikipedia(language);
     return languages;

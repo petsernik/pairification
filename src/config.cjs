@@ -7,10 +7,14 @@ const { wikipedia, enabledLanguages } = require('./wikis.cjs');
 // Shared by queue scheduling and the public explanation of the delay.
 const DEFERRED_RECHECK_HOURS = 2;
 
+function invalidSetting(name, message) {
+    return Object.assign(new Error(message), {code:`INVALID_${name}`});
+}
+
 function integer(env, name, fallback, min, max) {
     const value = env[name] === undefined ? fallback : Number(env[name]);
     if (!Number.isSafeInteger(value) || value < min || value > max) {
-        throw new Error(`${name} must be an integer in [${min}, ${max}]`);
+        throw invalidSetting(name, `${name} must be an integer in [${min}, ${max}]`);
     }
     return value;
 }
@@ -23,11 +27,11 @@ function loadConfig(env = process.env, language = 'ru') {
     const user = env.TOOL_TOOLSDB_USER || '';
     const database = env.PAIRIFIER_DB_NAME || (user ? `${user}__pairifier` : '');
     if (database && !/^[a-zA-Z0-9_]{1,64}$/.test(database)) {
-        throw new Error('Invalid PAIRIFIER_DB_NAME');
+        throw invalidSetting('PAIRIFIER_DB_NAME', 'Invalid PAIRIFIER_DB_NAME');
     }
     const publicUrl = new URL(env.PAIRIFIER_PUBLIC_URL || 'https://pairification.toolforge.org');
     if (publicUrl.protocol !== 'https:' && publicUrl.hostname !== 'localhost') {
-        throw new Error('PAIRIFIER_PUBLIC_URL must use HTTPS');
+        throw invalidSetting('PAIRIFIER_PUBLIC_URL', 'PAIRIFIER_PUBLIC_URL must use HTTPS');
     }
     const cfg = {
         db: {
@@ -67,7 +71,7 @@ function loadConfig(env = process.env, language = 'ru') {
         tokenTtlSeconds: 7 * 86400,
         leaseSeconds: 7200
     };
-    if (cfg.dumpDate && !/^20\d{6}$/.test(cfg.dumpDate)) throw new Error('Invalid PAIRIFIER_DUMP_DATE');
+    if (cfg.dumpDate && !/^20\d{6}$/.test(cfg.dumpDate)) throw invalidSetting(`PAIRIFIER_DUMP_DATE${suffix}`, 'Invalid PAIRIFIER_DUMP_DATE');
     return cfg;
 }
 

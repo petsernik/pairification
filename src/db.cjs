@@ -24,7 +24,7 @@ class Repository {
     async connection(fn, withoutDatabase = false) {
         const { db } = this.config;
         if (!db.user || !db.password || !db.database) {
-            throw new Error('Set TOOL_TOOLSDB_USER and TOOL_TOOLSDB_PASSWORD');
+            throw Object.assign(new Error('Set TOOL_TOOLSDB_USER and TOOL_TOOLSDB_PASSWORD'), {code:'TOOLSDB_CONFIG_MISSING'});
         }
         const mariadb = require('mariadb');
         const conn = await mariadb.createConnection({
@@ -89,7 +89,7 @@ class Repository {
             if (await migrated()) return;
             const [lock] = await c.query('SELECT GET_LOCK(CONCAT(DATABASE(), ?), 20) AS acquired', [`:${credits}`]);
             // The connection owns the advisory lock and releases it when closed.
-            if (Number(lock.acquired) !== 1) throw new Error('Timed out waiting for the correction credit migration');
+            if (Number(lock.acquired) !== 1) throw Object.assign(new Error('Timed out waiting for the correction credit migration'), {code:'CREDIT_MIGRATION_LOCK_TIMEOUT'});
             if (await migrated()) return;
             await c.query(`ALTER TABLE ${pages} ADD COLUMN IF NOT EXISTS credit_episode_revision_id BIGINT UNSIGNED NOT NULL DEFAULT 0`);
             await c.query(`ALTER TABLE ${credits}

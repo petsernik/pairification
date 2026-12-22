@@ -197,7 +197,7 @@ function launcherErrorDocument(res,language,ui,key,status,filters={},languages=[
 }
 
 function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
-    if(Buffer.byteLength(config.secret,'utf8')<32) throw new Error('PAIRIFIER_API_SECRET must contain at least 32 bytes');
+    if(Buffer.byteLength(config.secret,'utf8')<32) throw Object.assign(new Error('PAIRIFIER_API_SECRET must contain at least 32 bytes'), {code:'PAIRIFIER_API_SECRET_INVALID'});
     const languages=config.languages || ['ru'];
     const accounts=new Map(languages.map(language=>{const repo=repositories.get(language);return [language,new AccountService(repo?.config||{...config,language},repo)];}));
     // A single global HTTP limit, even when additional languages are enabled.
@@ -407,10 +407,16 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
     return server;
 }
 
-async function main() {
+async function main(startup) {
     const config=loadConfig();
     const repositories=new Map(config.languages.map(language=>[language,new Repository(loadConfig(process.env,language))]));
-    for(const repository of repositories.values()) await repository.migrateCredits();
+    startup.stage='credit_schema';
+    for(const [language,repository] of repositories) {
+        startup.language=language;
+        await repository.migrateCredits();
+    }
+    startup.stage='webservice';
+    delete startup.language;
     const {maintain}=require('./jobs.cjs');
     const server=createServer(config,repositories,{runImmediate:(language,options)=>
         maintain(loadConfig(process.env,language),repositories.get(language),options)});
@@ -423,9 +429,13 @@ async function main() {
     process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
 }
 
-if(require.main===module) main().catch(error=>{
-    console.error(JSON.stringify({event:'startup_failed',code:String(error.code||error.name)}));
-    process.exitCode=1;
-});
+if(require.main===module) {
+    const startup={stage:'configuration'};
+    main(startup).catch(error=>{
+        // Configuration values and SQL error messages may contain credentials.
+        console.error(JSON.stringify({event:'startup_failed',...startup,code:String(error.code||error.name)}));
+        process.exitCode=1;
+    });
+}
 
 module.exports={createServer,requestBody};
