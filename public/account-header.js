@@ -198,11 +198,13 @@
             profile.href=url(language,'account');profile.textContent=active?.username?`${t.account} (${active.username})`:t.account;
             profile.title=profile.textContent;logout.textContent=t.logout;
             signedOut.hidden=Boolean(active);signedIn.hidden=!active;
+            signedOut.removeAttribute('data-session-pending');
             for(const link of wikiAccountLinks){
                 const wiki=link.dataset.wikiAccount;
                 const hasSession=Boolean(session(wiki));
                 link.href=url(wiki,hasSession?'account':'login');
                 link.textContent=hasSession?t.account:t.login;
+                link.removeAttribute('data-session-pending');
             }
             if(nav){
                 nav.setAttribute('aria-label',t.sections);

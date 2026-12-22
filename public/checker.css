@@ -35,6 +35,7 @@
 .header-account select{font:650 13px/1.25 system-ui,sans-serif;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;max-width:100%;cursor:pointer}
 .header-account select:focus-visible{outline:3px solid #39b0b2;outline-offset:3px}
 .header-account-links{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}
+[data-session-pending]{visibility:hidden}
 .header-account-links[hidden]{display:none!important}
 .header-account-links a,.header-account-links button{font:650 13px/1.35 system-ui,sans-serif;color:var(--accent);text-decoration:none;overflow-wrap:anywhere}
 .header-account-links a:hover,.header-account-links button:hover{text-decoration:underline;text-underline-offset:3px}

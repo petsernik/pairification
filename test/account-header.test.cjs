@@ -14,8 +14,9 @@ function browser({route='',language='',stored={},saved=new Map(),blocked=false,u
     const storage=new Map(Object.entries(stored));const events={},redirects=[];let observer;
     const node=()=>({hidden:false,textContent:'',handlers:{},attributes:{},addEventListener(type,fn){this.handlers[type]=fn;},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];}});
     const nodes=Object.fromEntries(['header-wiki','header-signed-out','header-signed-in','header-login','header-register','header-profile','header-logout'].map(id=>[id,node()]));
+    nodes['header-signed-out'].setAttribute('data-session-pending','');
     const sectionLinks=sectionRoutes.map(sectionRoute=>({...node(),hidden:sectionRoute==='account',dataset:{sectionRoute}}));
-    const wikiAccountLinks=route?[]:options.map(wikiAccount=>({...node(),dataset:{wikiAccount}}));
+    const wikiAccountLinks=route?[]:options.map(wikiAccount=>({...node(),attributes:{'data-session-pending':''},dataset:{wikiAccount}}));
     if(route)nodes['section-nav']={...node(),dataset:{wiki:language,route},querySelectorAll:()=>sectionLinks};
     Object.assign(nodes['header-wiki'],{options:options.map(value=>({value})),value:language||options[0]});
     const document={readyState:'complete',body:{dataset:{accountRoute:route,languageSection:language}},documentElement:{lang:ui},getElementById:id=>nodes[id],querySelectorAll:()=>wikiAccountLinks};
@@ -35,6 +36,8 @@ test('homepage account links track each edition session and the interface langua
     const [ru,en]=b.wikiAccountLinks;
     assert.equal(ru.href,'/wikipedia/ru/login?ui=ru');
     assert.equal(ru.textContent,'Вход');
+    assert.equal(Object.hasOwn(ru.attributes,'data-session-pending'),false);
+    assert.equal(Object.hasOwn(b.nodes['header-signed-out'].attributes,'data-session-pending'),false);
     b.api.save('ru','a'.repeat(64),'Editor');
     b.changeWiki('en');
     assert.equal(ru.href,'/wikipedia/ru/account?ui=ru');
@@ -359,13 +362,14 @@ test('every formatted route exposes the same header with enabled editions and ke
         const response=await fetch(url,{headers:{Accept:'text/html'}});assert.equal(response.status,path.includes('issueCountAtLeast=0')?400:200,path);const html=await response.text();
         assert.match(html,/<select id="header-wiki"[^>]*>.*<option value="ru"[^>]*>ruwiki<\/option>.*<option value="en"[^>]*>enwiki<\/option>/s);
         assert.match(html,/id="header-account".*id="header-login".*id="header-register".*id="header-profile".*id="header-logout".*class="version"/s);
+        assert.match(html,/id="header-signed-out" data-session-pending/);
         assert.match(html,/src="\/assets\/account-header\.js"/);assert.doesNotMatch(html,/class="wiki-sub account-links"/);
         assert.equal((html.match(/id="header-logout"/g)||[]).length,1);
         const navs=[...html.matchAll(/<nav\b[^>]*\bid="section-nav"[^>]*>([\s\S]*?)<\/nav>/g)];
         if(path==='/'){
             assert.match(response.headers.get('content-security-policy'),/connect-src 'none'/);
             for(const wiki of ['ru','en']){
-                assert.ok(html.includes(`<div class="wiki-sub"><a href="/wikipedia/${wiki}/login?ui=${ui}" data-wiki-account="${wiki}">${ui==='ru'?'Вход':'Sign in'}</a><a href="/wikipedia/${wiki}/stats?ui=${ui}"`));
+                assert.ok(html.includes(`<div class="wiki-sub"><a href="/wikipedia/${wiki}/login?ui=${ui}" data-wiki-account="${wiki}" data-session-pending>${ui==='ru'?'Вход':'Sign in'}</a><a href="/wikipedia/${wiki}/stats?ui=${ui}"`));
             }
             assert.equal(navs.length,0);
             continue;
