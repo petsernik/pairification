@@ -15,7 +15,7 @@ components:
     run:
       command: web
       port: 8000
-      replicas: 2
+      replicas: 1
       cpu: 250m
       memory: 512Mi
       mount: none
