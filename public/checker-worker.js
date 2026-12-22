@@ -60,11 +60,15 @@ function loadEngine(){
     engine={api,metadata};return engine;
 }
 function analyzeParagraph(api,text){
-    if(!text.length)return {issueCount:0,markerCount:0,base:[],pairs:[]};
+    if(!text.length)return {issueCount:0,markerCount:0,firstIssueOffset:null,base:[],pairs:[]};
     const report=api.check(text);
     if (!report || typeof report.balanced!=='boolean' || !Array.isArray(report.errors) || report.balanced!==(report.errors.length===0)) throw new Error('INVALID_REPORT');
     const base=validateRanges(api.core.highlightRanges(report,text),text.length);
-    return {issueCount:report.errors.length,markerCount:Array.isArray(report.markers)?report.markers.length:0,base,pairs:report.pairs};
+    let firstIssueOffset=null;
+    for(const {index} of report.errors){
+        if(Number.isSafeInteger(index)&&index>=0&&index<=text.length&&(firstIssueOffset===null||index<firstIssueOffset))firstIssueOffset=index;
+    }
+    return {issueCount:report.errors.length,markerCount:Array.isArray(report.markers)?report.markers.length:0,firstIssueOffset,base,pairs:report.pairs};
 }
 self.onmessage = ({data}) => {
     try {
@@ -81,7 +85,7 @@ self.onmessage = ({data}) => {
                 entry.green=validateRanges((api.core.withGreenPairs || withGreenPairs)(entry.base,entry.pairs),p.text.length);
             }
             next.set(p.text,entry);
-            paragraphs.push({text:p.text,issueCount:entry.issueCount,markerCount:entry.markerCount,ranges:green?entry.green:entry.base,baseRanges:entry.base,greenRanges:entry.green});
+            paragraphs.push({text:p.text,issueCount:entry.issueCount,markerCount:entry.markerCount,firstIssueOffset:entry.firstIssueOffset,ranges:green?entry.green:entry.base,baseRanges:entry.base,greenRanges:entry.green});
             issueCount+=entry.issueCount;markerCount+=entry.markerCount;
         }
         cache=next;

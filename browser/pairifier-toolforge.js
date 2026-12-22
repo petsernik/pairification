@@ -234,7 +234,7 @@
     function initialize() {
         readAssignments();
         const link = mw.util.addPortletLink('p-tb', BASE + '/',
-            msg("Случайная статья для парофикации", "Random article for pairing review"), 't-pairifier-random',
+            msg("Случайная статья с нарушениями", "Random article with pairing errors"), 't-pairifier-random',
             msg("Открыть статью из очереди Парофикатора в редакторе викитекста", "Open an article from the Pairifier queue in the wikitext editor"));
         if (link) { link.addEventListener('click', nextPage); }
         // The documented hook fires only after a successful save. MediaWiki must

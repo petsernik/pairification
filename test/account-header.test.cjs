@@ -8,7 +8,7 @@ const {once}=require('node:events');
 const {createServer}=require('../src/server.cjs');
 const source=readFileSync(require.resolve('../public/account-header.js'),'utf8');
 const sectionRoutes=['account','randomPage','leaderboard','stats'];
-const sectionLabels={ru:['Личный кабинет','Случайная статья','Лидерборд','Статистика'],en:['My account','Random article','Leaderboard','Statistics']};
+const sectionLabels={ru:['Личный кабинет','Случайная статья с нарушениями','Лидерборд','Статистика'],en:['My account','Random article with pairing errors','Leaderboard','Statistics']};
 function browser({route='',language='',stored={},saved=new Map(),blocked=false,ui='en',options=['ru','en']}={}){
     const storage=new Map(Object.entries(stored));const events={},redirects=[];let observer;
     const node=()=>({hidden:false,textContent:'',handlers:{},attributes:{},addEventListener(type,fn){this.handlers[type]=fn;},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];}});

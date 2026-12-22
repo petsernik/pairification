@@ -20,6 +20,8 @@ GET https://pairification.toolforge.org/wikipedia/ru/randomPageName
 
 On the homepage, enter wikitext in the scrollable, responsive editor and select “Check text” to check it manually. To update the result as you type, select “Automatically recheck text” next to “Highlight matched pairs”. This option is off by default. Each edit restarts the delay, which defaults to 500 ms. Set it to 0 ms to check after each edit without waiting. The button remains available in either mode.
 
+When the check finds pairing errors, the status bar shows their total and the line number of the first error.
+
 Pairifier saves the two checkboxes, the delay, the interface language and the selected Wikipedia edition in the current tab’s `sessionStorage`. If you select “Stay signed in after closing the tab” for any edition, Pairifier moves these settings to `localStorage` so they also apply in new tabs. Clearing that checkbox or signing out of the last remembered account moves the settings back to the current tab and removes their copies from `localStorage`.
 
 The editor automatically saves a draft in the current tab’s `sessionStorage`, even when you choose to stay signed in. Reload the page or return from Statistics in the same tab to restore the text, cursor or selection, and scroll position. Empty the editor to delete the draft.
@@ -80,7 +82,7 @@ The client respects `maxlag=5`, `Retry-After`, bounded backoff and daily budgets
 | `src/db.cjs`, `src/schema.cjs` | ToolsDB, short-lived connections and revision consistency |
 | `src/config.cjs`, `.env.example` | Configuration and allowed ranges |
 | `Procfile`, `deploy.sh` | Processes, deployment and scheduled jobs |
-| `browser/pairifier-toolforge.js` | Optional Wikipedia add-on and publication notifications |
+| `browser/pairifier-toolforge.js` | Adds the “Random article with pairing errors” link and sends notifications after publication |
 | `test/` | Automated tests, SQL bootstrap and opt-in integration tests |
 | [Toolforge](docs/TOOLFORGE.md) | Deployment and operation |
 | [Browser](docs/BROWSER.md) | Wiki add-on setup |

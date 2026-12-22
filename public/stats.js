@@ -6,7 +6,7 @@
     const words={
         en:{
             heading:'Pairification statistics', subheading:'Dump coverage, article reviews and background service activity.', russian:'Russian Wikipedia', english:'English Wikipedia',
-            refresh:'Refresh', updated:'Snapshot', cache:'Cached for up to 60 seconds.', raw:'JSON data', random:'Random article ↗',
+            refresh:'Refresh', updated:'Snapshot', cache:'Cached for up to 60 seconds.', raw:'JSON data', random:'Random article with pairing errors ↗',
             checked:'Articles checked', pending:'Remaining to fix', resolved:'Fixed', unavailable:'Unavailable', queued:'Awaiting recheck', known:'Indexed candidates',
             scan:'Dump coverage', scanSub:'Position in the current dump release', progressNote:'Coverage is measured by compressed XML position. The dump manifest does not contain a total of eligible articles.',
             scanCountsNote:'Counts refer to the current logical pass, including any earlier dump segments. A replay can count an article again.',
@@ -29,7 +29,7 @@
         },
         ru:{
             heading:'Статистика парофикации', subheading:'Прогресс обхода дампа, состояния статей и работа сервиса.', russian:'Русская Википедия', english:'Английская Википедия',
-            refresh:'Обновить', updated:'Снимок данных', cache:'Кэшируется до 60 секунд.', raw:'Данные JSON', random:'Случайная статья ↗',
+            refresh:'Обновить', updated:'Снимок данных', cache:'Кэшируется до 60 секунд.', raw:'Данные JSON', random:'Случайная статья с нарушениями ↗',
             checked:'Проверено статей', pending:'Осталось исправить', resolved:'Исправлено', unavailable:'Недоступно', queued:'В очереди на перепроверку', known:'Учтено кандидатов',
             scan:'Прогресс обхода дампа', scanSub:'Позиция в текущем выпуске дампа', progressNote:'Процент обхода рассчитан по позиции в сжатом XML. Манифест не содержит общего количества подходящих статей.',
             scanCountsNote:'Счётчики относятся ко всему текущему логическому проходу, включая прежние выпуски. При повторном обходе статья может учитываться снова.',

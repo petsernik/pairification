@@ -345,7 +345,7 @@ test('random article launcher supports English independently of Wikipedia editio
   const response=await fetch(base+'/wikipedia/ru/randomPage?ui=en');
   const html=await response.text();
   assert.equal(response.status,200);assert.match(html,/<html lang="en">/);
-  assert.match(html,/Random article for pairing review/);assert.match(html,/Choose another article/);
+  assert.match(html,/Random article with pairing errors/);assert.match(html,/Choose another article/);
   assert.match(html,/action="\/wikipedia\/ru\/randomPage" method="get"/);assert.match(html,/name="ui" value="en" data-ui-field/);assert.match(html,/https:\/\/ru\.wikipedia\.org\/wiki\//);
   assert.match(html,/data-recheck="\/wikipedia\/ru\/recheckPage"/);
   assert.deepEqual(calls.map(call=>call.name),['randomPage']);

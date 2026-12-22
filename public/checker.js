@@ -32,8 +32,11 @@
     function format(value){return new Intl.NumberFormat(ui==='ru'?'ru-RU':'en-US').format(value);}
     function renderStatus(){
         if(statusKey==='result' && result){
-            const markers=result.markerCount?` · ${t.markers}: ${format(result.markerCount)}`:'';
-            status.textContent=(result.balanced?t.clean:`${t.issues}: ${format(result.issueCount)}`)+markers+'.';
+            const summary=result.balanced?t.clean:`${t.issues}: ${format(result.issueCount)}`;
+            const markers=result.markerCount?`${t.markers}: ${format(result.markerCount)}`:'';
+            status.textContent=result.firstIssueLine===null
+                ? `${summary}${markers?` · ${markers}`:''}.`
+                : `${summary}. ${t.firstIssueLine} ${format(result.firstIssueLine)}.${markers?` ${markers}.`:''}`;
         }else if(statusKey==='dirty')status.textContent=`${t.unchecked}: ${format(unchecked)}. ${live.checked?t.liveWaiting:t.checkAgain}`;
         else if(statusKey==='idle' && live.checked)status.textContent=input.value.length?t.liveWaiting:t.liveIdle;
         else status.textContent=t[statusKey] || t.CHECK_FAILED;
@@ -138,7 +141,14 @@
         if(unchecked){setStatus('dirty');return;}
         const issueCount=blocks.reduce((n,p)=>n+(p.result?.issueCount||0),0);
         const markerCount=blocks.reduce((n,p)=>n+(p.result?.markerCount||0),0);
-        result={balanced:issueCount===0,issueCount,markerCount};
+        const first=blocks.find(p=>Number.isSafeInteger(p.result?.firstIssueOffset));
+        let firstIssueLine=null;
+        if(first){
+            const offset=first.from+first.result.firstIssueOffset;
+            firstIssueLine=1;
+            for(let newline=previousText.indexOf('\n');newline!==-1&&newline<offset;newline=previousText.indexOf('\n',newline+1))firstIssueLine++;
+        }
+        result={balanced:issueCount===0,issueCount,markerCount,firstIssueLine};
         setStatus('result',result.balanced?'success':'issues');
     }
     // Keep the same node for unchanged paragraphs. Text and separator lines

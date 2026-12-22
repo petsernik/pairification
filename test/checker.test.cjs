@@ -15,7 +15,7 @@ const uiSource=readFileSync(path.join(__dirname,'../public/checker.js'),'utf8');
 const source=`module.exports={apiVersion:1,version:'fixture',check(text){
     if(text==='balanced') return {balanced:true,errors:[],markers:[],pairs:[{from:0,to:1}]};
     if(text==='bad') return {balanced:true,errors:[{}]};
-    const n=text.length;return {balanced:false,errors:Array(80).fill({index:1}),markers:[{from:4,to:5,rank:4}],pairs:[{from:0,to:1},{from:1,to:2},{from:2,to:3},{from:3,to:4},{from:4,to:5},{from:5,to:6}]};
+    return {balanced:false,errors:[{index:4},...Array(79).fill({index:1})],markers:[{from:4,to:5,rank:4}],pairs:[{from:0,to:1},{from:1,to:2},{from:2,to:3},{from:3,to:4},{from:4,to:5},{from:5,to:6}]};
 },core:{highlightRanges(report,text){if(report.balanced)return [];return [{from:1,to:2,rank:3},{from:2,to:3,rank:2},{from:3,to:4,rank:1},...report.markers];}}};`;
 const row={revision_id:123,version:'fixture',api_version:1,source,sha256:createHash('sha256').update(source).digest('hex')};
 async function serve(t, engine=row) {
@@ -57,6 +57,7 @@ test('active verified engine is loaded only once in the cache window and full hi
     const js=await response.text();assert.ok(js.includes(source));
     const report=workerRun(js,{text:'😀abcdefghij',green:true});
     assert.equal(report.ok,true);assert.equal(report.issueCount,80);assert.equal(report.markerCount,1);assert.equal(report.metadata.revisionId,123);
+    assert.equal(report.paragraphs[0].firstIssueOffset,1);
     assert.deepEqual(report.paragraphs[0].ranges,[{from:0,to:1,rank:5},{from:1,to:2,rank:3},{from:2,to:3,rank:2},{from:3,to:4,rank:5},{from:4,to:5,rank:4},{from:5,to:6,rank:5}]);
     const noGreen=workerRun(js,{text:'😀abcdefghij',green:false});
     assert.deepEqual(noGreen.paragraphs[0].ranges,[{from:1,to:2,rank:3},{from:2,to:3,rank:2},{from:3,to:4,rank:1},{from:4,to:5,rank:4}]);
@@ -157,7 +158,7 @@ function fixtureResult(texts){
     const paragraphs=texts.map(text=>{
         const baseRanges=text.startsWith('«')?[{from:0,to:1,rank:3}]:[];
         const greenRanges=baseRanges.length?baseRanges:text.startsWith('(')?[{from:0,to:1,rank:5}]:[];
-        return {text,issueCount:baseRanges.length,markerCount:0,ranges:greenRanges,baseRanges,greenRanges};
+        return {text,issueCount:baseRanges.length,markerCount:0,firstIssueOffset:baseRanges[0]?.from??null,ranges:greenRanges,baseRanges,greenRanges};
     });
     const issueCount=paragraphs.reduce((n,p)=>n+p.issueCount,0);
     return {ok:true,balanced:issueCount===0,issueCount,markerCount:0,paragraphs,metadata:{version:'fixture',revisionId:123}};
@@ -373,11 +374,11 @@ test('language switch preserves text, active highlights and result; saves only l
     const beforeSwitch=new Map(storage);
     listeners['en:click']();
     assert.equal(nodes.wikitext.value,'«example');assert.equal(nodes['highlight-mirror'].children,painted);assert.equal(nodes['highlight-layer'].hidden,false);
-    assert.equal(nodes['check-status'].textContent,'Pairing errors: 1.');assert.equal(nodes['check-text'].textContent,'Check text');assert.equal(nodes.en.attributes.get('aria-pressed'),'true');assert.equal(nodes['engine-revision'].textContent,'Core revision 123');
+    assert.equal(nodes['check-status'].textContent,'Pairing errors: 1. The first pairing error was found on line 1.');assert.equal(nodes['check-text'].textContent,'Check text');assert.equal(nodes.en.attributes.get('aria-pressed'),'true');assert.equal(nodes['engine-revision'].textContent,'Core revision 123');
     assert.equal(nodes['engine-revision'].href,'https://meta.wikimedia.org/wiki/Special:PermanentLink/123');
     assert.equal(nodes.launch.href,'/wikipedia/ru/randomPage?ui=en');assert.deepEqual(storage,beforeSwitch.set('pairification.uiLanguage','en'));
     assert.equal(nodes['script-description'].href,'https://meta.wikimedia.org/wiki/User:Petsernik/pairifier');assert.equal(nodes.license.textContent,'License');
-    listeners['ru:click']();assert.equal(nodes['script-description'].href,'https://ru.wikipedia.org/wiki/'+encodeURIComponent('Участник')+':Petsernik/'+encodeURIComponent('Скрипт-Парофикатор'));assert.equal(nodes.license.textContent,'Лицензия');assert.equal(nodes['check-status'].textContent,'Нарушений: 1.');assert.equal(nodes.ru.attributes.get('aria-pressed'),'true');
+    listeners['ru:click']();assert.equal(nodes['script-description'].href,'https://ru.wikipedia.org/wiki/'+encodeURIComponent('Участник')+':Petsernik/'+encodeURIComponent('Скрипт-Парофикатор'));assert.equal(nodes.license.textContent,'Лицензия');assert.equal(nodes['check-status'].textContent,'Нарушений: 1. Первое нарушение найдено на строке 1.');assert.equal(nodes.ru.attributes.get('aria-pressed'),'true');
 });
 
 test('paragraph boundaries match Pairifier: whitespace, comments, CRLF and literal offsets',()=>{
@@ -437,7 +438,7 @@ test('editing clears only the changed paragraph until an explicit check; unchang
     await instance().onmessage({data:fixtureResult(['«one changed','«two','«three'])});
     const [recolored,finalTwo,finalThree]=spans();
     assert.notEqual(recolored,dirty);assert.equal(recolored.children[0].className,'pf-error');assert.equal(finalTwo,two);assert.equal(finalThree,three);
-    assert.equal(nodes['check-status'].textContent,'Pairing errors: 3.');
+    assert.equal(nodes['check-status'].textContent,'Pairing errors: 3. The first pairing error was found on line 1.');
 });
 test('undo and matching another paragraph never restore unchecked highlights',async()=>{
     const {nodes,listeners,requests,instance}=uiFixture();
@@ -496,11 +497,11 @@ test('stale worker result cannot overwrite a newer edit; latest request is proce
     nodes.wikitext.value='«one\n\n«two';listeners['wikitext:input']();listeners['check-text:click']();
     await instance().onmessage({data:fixtureResult(['«one','«two'])});
     nodes.wikitext.value='«old edit\n\n«two';listeners['wikitext:input']();listeners['check-text:click']();
-    nodes.wikitext.value='fixed\n\n«two';listeners['wikitext:input']();listeners['check-text:click']();
+    nodes.wikitext.value='fixed\nsecond line\n\n«two';listeners['wikitext:input']();listeners['check-text:click']();
     await instance().onmessage({data:fixtureResult(['«old edit','«two'])});
-    assert.equal(instance().input.text,'fixed\n\n«two');assert.notEqual(nodes['check-status'].textContent,'Pairing errors: 2.');
-    await instance().onmessage({data:fixtureResult(['fixed','«two'])});
-    assert.equal(nodes['check-status'].textContent,'Pairing errors: 1.');
+    assert.equal(instance().input.text,'fixed\nsecond line\n\n«two');assert.equal(nodes['check-status'].dataset.state,'busy');
+    await instance().onmessage({data:fixtureResult(['fixed\nsecond line','«two'])});
+    assert.equal(nodes['check-status'].textContent,'Pairing errors: 1. The first pairing error was found on line 4.');
 });
 
 test('optional real Pairifier: paragraph checks agree with full-document diagnostics and highlights',

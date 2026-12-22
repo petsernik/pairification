@@ -167,9 +167,9 @@
     function select(language){return writePreference('wiki',language);}
     const headerWords={
         ru:{wiki:'Раздел Википедии',account:'Личный кабинет',login:'Вход',register:'Регистрация',logout:'Выйти',navigation:'Аккаунт',
-            sections:'Разделы сервиса',randomPage:'Случайная статья',leaderboard:'Лидерборд',stats:'Статистика'},
+            sections:'Разделы сервиса',randomPage:'Случайная статья с нарушениями',leaderboard:'Лидерборд',stats:'Статистика'},
         en:{wiki:'Wikipedia edition',account:'My account',login:'Sign in',register:'Register',logout:'Sign out',navigation:'Account',
-            sections:'Site navigation',randomPage:'Random article',leaderboard:'Leaderboard',stats:'Statistics'}
+            sections:'Site navigation',randomPage:'Random article with pairing errors',leaderboard:'Leaderboard',stats:'Statistics'}
     };
     function initHeader(){
         const doc=root.document,$=id=>doc.getElementById(id),picker=$('header-wiki');

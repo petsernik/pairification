@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Random article button on Russian Wikipedia
+# Wikipedia button for random articles with pairing errors
 
 **English** | [Русский](BROWSER.ru.md)
 
@@ -19,7 +19,7 @@ mw.loader.load('https://meta.wikimedia.org/w/index.php?title=User:Petsernik/pair
 importScript('Участник:Petsernik/pairifier-toolforge.js');
 ```
 
-Skip the first import if already installed. The asynchronous loading order does not matter; the add-on does not call Pairifier methods. Reload Wikipedia: a “Random article for pairing review” link appears in Tools. It obtains a candidate and navigates in the current tab to the article with `?edit-with-pairifier`; Pairifier itself opens the editor and starts according to its implementation. The add-on neither edits nor publishes text, changes summaries, nor assigns hotkeys.
+Skip the first import if already installed. The asynchronous loading order does not matter; the add-on does not call Pairifier methods. Reload Wikipedia: a “Random article with pairing errors” link appears in Tools. It obtains a candidate and navigates in the current tab to the article with `?edit-with-pairifier`; Pairifier itself opens the editor and starts according to its implementation. The add-on neither edits nor publishes text, changes summaries, nor assigns hotkeys.
 
 The add-on targets `https://ru.wikipedia.org`; it does not run on other domains, including `ru.m.wikipedia.org`, which has separate session storage. Mobile browsers using the canonical domain are supported.
 
