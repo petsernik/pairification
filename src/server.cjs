@@ -48,8 +48,8 @@ function sourceNotice(ui) {
 }
 function sectionNavigation(ui,language,route) {
     const t=headerWords[ui];
-    const links=['account','randomPage','leaderboard','stats'].map(page=>{
-        const href=`/wikipedia/${language}/${page}?ui=${ui}`;
+    const links=['home','account','randomPage','stats','leaderboard'].map(page=>{
+        const href=`${page==='home'?'/':`/wikipedia/${language}/${page}`}?ui=${ui}`;
         return `<a href="${href}" data-section-route="${page}"${page==='account'?' hidden':''}${page===route?' aria-current="page"':''}>${escapeHtml(t[page])}</a>`;
     });
     return `<nav id="section-nav" class="section-nav" data-wiki="${language}" data-route="${route}" aria-label="${escapeHtml(t.sections)}">${links.join(' ')}</nav>`;
@@ -63,7 +63,11 @@ function languageHeader(ui,languages=['ru'],current=null,route=null) {
 function homeDocument(res,info,maxTextBytes,ui) {
     const t=messages[ui];
     const tr=key=>`<span data-i18n="${key}">${escapeHtml(t[key])}</span>`;
-    const sections=Object.entries(info.languages).map(([language,links])=>`<div class="wiki-group"><div class="wiki-label">${escapeHtml(links.wiki)}</div><a class="wiki-link" href="${escapeHtml(links.randomPage)}?ui=${ui}" data-launch="${escapeHtml(links.randomPage)}">${tr('random')}</a><div class="wiki-sub"><a href="${escapeHtml(links.stats)}?ui=${ui}" data-launch="${escapeHtml(links.stats)}">${tr('stats')}</a><a href="${escapeHtml(links.leaderboard)}?ui=${ui}" data-launch="${escapeHtml(links.leaderboard)}">${tr('leaderboard')}</a></div></div>`).join('');
+    const sections=Object.entries(info.languages).map(([language,links])=>`<div class="wiki-group">
+<div class="wiki-label">${escapeHtml(links.wiki)}</div>
+<a class="wiki-link" href="${escapeHtml(links.randomPage)}?ui=${ui}" data-launch="${escapeHtml(links.randomPage)}"><span class="wiki-link-copy">${tr('random')} ${tr('randomDescription')}</span><span aria-hidden="true">↗</span></a>
+<div class="wiki-sub"><a href="${escapeHtml(links.login)}?ui=${ui}" data-wiki-account="${escapeHtml(language)}">${escapeHtml(t.login)}</a><a href="${escapeHtml(links.stats)}?ui=${ui}" data-launch="${escapeHtml(links.stats)}">${tr('stats')}</a><a href="${escapeHtml(links.leaderboard)}?ui=${ui}" data-launch="${escapeHtml(links.leaderboard)}">${tr('leaderboard')}</a></div>
+</div>`).join('');
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Vary':'Accept','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
     res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t.title}</title><link rel="stylesheet" href="/assets/checker.css"><script src="/assets/i18n.js" defer></script><script src="/assets/account-header.js" defer></script><script src="/assets/paragraphs.js" defer></script><script src="/assets/checker.js" defer></script><script src="/assets/line-numbers.js" defer></script></head><body>
 ${languageHeader(ui,Object.keys(info.languages))}
@@ -235,6 +239,13 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
         const repository=languages.includes(language) && repositories.get(language);
         const wiki=repository?wikipedia(language):null;
         const route=match?.[2] || '';
+        const service=accounts.get(language);
+        const leaderboardPage=repository&&req.method==='GET'&&route==='leaderboard'&&wantsHtml(req);
+        const renderAccount=options=>accountDocument(res,{route,language,ui,enabled:Boolean(service.config.accountRight),right:service.config.accountRight,header:languageHeader(ui,languages,language,route),footer:sourceNotice(ui),...options});
+        const leaderboardError=(status,error)=>{
+            res.setHeader('Retry-After','60');
+            renderAccount({status,error});
+        };
         const origin=req.headers.origin;
         const origins=new Set(wiki?[wiki.origin,wiki.mobileOrigin,config.publicUrl].filter(Boolean):[]);
         if(origin && origins.has(origin)) {
@@ -256,6 +267,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
         if(Date.now()-windowStart>=60000) {windowStart=Date.now();requests=0;}
         if(++requests>60 || inFlight>=2) {
             if(repository && req.method==='GET' && route==='stats' && wantsHtml(req)) dashboardDocument(res,{language,languages,data:null},ui,429);
+            else if(leaderboardPage)leaderboardError(429,'RATE_LIMITED');
             else if(repository && req.method==='GET' && route==='randomPage' && wantsHtml(req)) {
                 filters=issueCountFilters(params);
                 launcherErrorDocument(res,language,ui,'rateLimited',429,filters,languages);
@@ -290,11 +302,10 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
             if(!repository) {send(res,404,{error:'NOT_FOUND'});return;}
             if(req.method==='GET' && route==='') {send(res,200,{version,license,licenseUrl,sourceUrl,language,...routes(language)});return;}
             // Account routes are isolated per wiki. Credentials never enter URLs or logs.
-            const service=accounts.get(language);
             if(req.method==='GET' && ['register','login','account','leaderboard'].includes(route)) {
                 const data=route==='leaderboard'?await service.leaderboard():null;
-                if(route==='leaderboard'&&!wantsHtml(req)){send(res,200,data);return;}
-                accountDocument(res,{route,language,ui,enabled:Boolean(service.config.accountRight),right:service.config.accountRight,header:languageHeader(ui,languages,language,route),footer:sourceNotice(ui),data});return;
+                if(route==='leaderboard'&&!leaderboardPage){send(res,200,data);return;}
+                renderAccount({data});return;
             }
             if(req.method==='POST' && route.startsWith('account/')) {
                 if(origin && !origins.has(origin))throw new HttpError(403,'ORIGIN_NOT_ALLOWED');
@@ -382,6 +393,7 @@ function createServer(config,repositories,{runImmediate,immediateOptions}={}) {
             else {
                 console.error(JSON.stringify({event:'http_failed',language,code:String(error.code||error.name)}));
                 if(req.method==='GET' && route==='stats' && repository && wantsHtml(req)) dashboardDocument(res,{language,languages,data:null},ui,503);
+                else if(leaderboardPage)leaderboardError(503,'leaderboardUnavailable');
                 else if(req.method==='GET' && route==='randomPage' && repository && wantsHtml(req)) launcherErrorDocument(res,language,ui,'serviceUnavailable',503,filters,languages);
                 else send(res,503,{error:'SERVICE_UNAVAILABLE'},{'Retry-After':'60'});
             }

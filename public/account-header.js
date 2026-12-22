@@ -167,9 +167,9 @@
     function select(language){return writePreference('wiki',language);}
     const headerWords={
         ru:{wiki:'Раздел Википедии',account:'Личный кабинет',login:'Вход',register:'Регистрация',logout:'Выйти',navigation:'Аккаунт',
-            sections:'Разделы сервиса',randomPage:'Случайная статья с нарушениями',leaderboard:'Лидерборд',stats:'Статистика'},
+            sections:'Разделы сервиса',home:'Главная страница',randomPage:'Случайная статья с нарушениями',leaderboard:'Лидерборд',stats:'Статистика'},
         en:{wiki:'Wikipedia edition',account:'My account',login:'Sign in',register:'Register',logout:'Sign out',navigation:'Account',
-            sections:'Site navigation',randomPage:'Random article with pairing errors',leaderboard:'Leaderboard',stats:'Statistics'}
+            sections:'Site navigation',home:'Home',randomPage:'Random article with pairing errors',leaderboard:'Leaderboard',stats:'Statistics'}
     };
     function initHeader(){
         const doc=root.document,$=id=>doc.getElementById(id),picker=$('header-wiki');
@@ -179,12 +179,13 @@
         const accountPage=['account','login','register'].includes(route);
         const nav=$('section-nav');
         const sectionLinks=nav?nav.querySelectorAll('[data-section-route]'):[];
+        const wikiAccountLinks=doc.querySelectorAll('[data-wiki-account]');
         // A direct link to a wiki takes precedence over the last edition selected on the home page.
         const initial=nav?.dataset.wiki || (accountPage?doc.body.dataset.languageSection:preferred(available,picker.value));
         if(available.includes(initial))picker.value=initial;
         select(picker.value);
         const ui=()=>doc.documentElement.lang==='ru'?'ru':'en';
-        const url=(language,page)=>`/wikipedia/${language}/${page}?ui=${ui()}`;
+        const url=(language,page)=>`${page==='home'?'/':`/wikipedia/${language}/${page}`}?ui=${ui()}`;
         repaint=()=>{
             const language=picker.value;if(!available.includes(language))return;
             const t=headerWords[ui()],active=session(language);
@@ -197,6 +198,12 @@
             profile.href=url(language,'account');profile.textContent=active?.username?`${t.account} (${active.username})`:t.account;
             profile.title=profile.textContent;logout.textContent=t.logout;
             signedOut.hidden=Boolean(active);signedIn.hidden=!active;
+            for(const link of wikiAccountLinks){
+                const wiki=link.dataset.wikiAccount;
+                const hasSession=Boolean(session(wiki));
+                link.href=url(wiki,hasSession?'account':'login');
+                link.textContent=hasSession?t.account:t.login;
+            }
             if(nav){
                 nav.setAttribute('aria-label',t.sections);
                 for(const link of sectionLinks){

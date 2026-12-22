@@ -7,19 +7,21 @@ const vm=require('node:vm');
 const {once}=require('node:events');
 const {createServer}=require('../src/server.cjs');
 const source=readFileSync(require.resolve('../public/account-header.js'),'utf8');
-const sectionRoutes=['account','randomPage','leaderboard','stats'];
-const sectionLabels={ru:['Личный кабинет','Случайная статья с нарушениями','Лидерборд','Статистика'],en:['My account','Random article with pairing errors','Leaderboard','Statistics']};
+const sectionRoutes=['home','account','randomPage','stats','leaderboard'];
+const sectionLabels={ru:['Главная страница','Личный кабинет','Случайная статья с нарушениями','Статистика','Лидерборд'],en:['Home','My account','Random article with pairing errors','Statistics','Leaderboard']};
+const sectionHref=(route,language,ui)=>`${route==='home'?'/':`/wikipedia/${language}/${route}`}?ui=${ui}`;
 function browser({route='',language='',stored={},saved=new Map(),blocked=false,ui='en',options=['ru','en']}={}){
     const storage=new Map(Object.entries(stored));const events={},redirects=[];let observer;
     const node=()=>({hidden:false,textContent:'',handlers:{},attributes:{},addEventListener(type,fn){this.handlers[type]=fn;},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];}});
     const nodes=Object.fromEntries(['header-wiki','header-signed-out','header-signed-in','header-login','header-register','header-profile','header-logout'].map(id=>[id,node()]));
     const sectionLinks=sectionRoutes.map(sectionRoute=>({...node(),hidden:sectionRoute==='account',dataset:{sectionRoute}}));
+    const wikiAccountLinks=route?[]:options.map(wikiAccount=>({...node(),dataset:{wikiAccount}}));
     if(route)nodes['section-nav']={...node(),dataset:{wiki:language,route},querySelectorAll:()=>sectionLinks};
     Object.assign(nodes['header-wiki'],{options:options.map(value=>({value})),value:language||options[0]});
-    const document={readyState:'complete',body:{dataset:{accountRoute:route,languageSection:language}},documentElement:{lang:ui},getElementById:id=>nodes[id]};
+    const document={readyState:'complete',body:{dataset:{accountRoute:route,languageSection:language}},documentElement:{lang:ui},getElementById:id=>nodes[id],querySelectorAll:()=>wikiAccountLinks};
     const context=vm.createContext({document,sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)},localStorage:{get length(){return saved.size;},key:i=>Array.from(saved.keys())[i]??null,getItem:k=>saved.get(k)??null,setItem:(k,v)=>{if(blocked)throw Error('storage blocked');saved.set(k,String(v));},removeItem:k=>{if(blocked)throw Error('storage blocked');saved.delete(k);}},location:{assign:url=>redirects.push(url)},addEventListener:(name,handler)=>events[name]=handler,MutationObserver:class{constructor(fn){observer=fn;}observe(){}}});
     vm.runInContext(source,context);
-    return {context,api:context.pairificationAccountSession,storage,saved,nodes,sectionLinks,redirects,notifyStorage(){events.storage();},changeWiki(wiki){nodes['header-wiki'].value=wiki;nodes['header-wiki'].handlers.change();},changeLanguage(lang){document.documentElement.lang=lang;observer();},logout(){nodes['header-logout'].handlers.click();}};
+    return {context,api:context.pairificationAccountSession,storage,saved,nodes,sectionLinks,wikiAccountLinks,redirects,notifyStorage(){events.storage();},changeWiki(wiki){nodes['header-wiki'].value=wiki;nodes['header-wiki'].handlers.change();},changeLanguage(lang){document.documentElement.lang=lang;observer();},logout(){nodes['header-logout'].handlers.click();}};
 }
 test('all public header links track selected edition and interface language',()=>{
     const b=browser();const n=b.nodes;
@@ -28,13 +30,30 @@ test('all public header links track selected edition and interface language',()=
     b.changeLanguage('ru');assert.equal(n['header-login'].textContent,'Вход');assert.equal(n['header-register'].href,'/wikipedia/en/register?ui=ru');
     const next=browser({stored:Object.fromEntries(b.storage),ui:'ru'});assert.equal(next.nodes['header-wiki'].value,'en');
 });
+test('homepage account links track each edition session and the interface language',()=>{
+    const b=browser({ui:'ru'});
+    const [ru,en]=b.wikiAccountLinks;
+    assert.equal(ru.href,'/wikipedia/ru/login?ui=ru');
+    assert.equal(ru.textContent,'Вход');
+    b.api.save('ru','a'.repeat(64),'Editor');
+    b.changeWiki('en');
+    assert.equal(ru.href,'/wikipedia/ru/account?ui=ru');
+    assert.equal(ru.textContent,'Личный кабинет');
+    assert.equal(en.href,'/wikipedia/en/login?ui=ru');
+    b.changeLanguage('en');
+    assert.equal(ru.href,'/wikipedia/ru/account?ui=en');
+    assert.equal(ru.textContent,'My account');
+    b.api.clear('ru');
+    assert.equal(ru.href,'/wikipedia/ru/login?ui=en');
+    assert.equal(ru.textContent,'Sign in');
+});
 test('section navigation uses the selected wiki, and shows the account link only for its session',()=>{
     const b=browser({route:'leaderboard',language:'ru',ui:'ru',stored:{'pairification-account-wiki':'en'}});
-    const account=b.sectionLinks[0];
-    const assertTargets=(language,ui)=>assert.deepEqual(b.sectionLinks.map(link=>link.href),sectionRoutes.map(route=>`/wikipedia/${language}/${route}?ui=${ui}`));
+    const account=b.sectionLinks[sectionRoutes.indexOf('account')];
+    const assertTargets=(language,ui)=>assert.deepEqual(b.sectionLinks.map(link=>link.href),sectionRoutes.map(route=>sectionHref(route,language,ui)));
     assertTargets('ru','ru');
     assert.deepEqual(b.sectionLinks.map(link=>link.textContent),sectionLabels.ru);
-    assert.equal(b.sectionLinks[2].attributes['aria-current'],'page');
+    assert.equal(b.sectionLinks[sectionRoutes.indexOf('leaderboard')].attributes['aria-current'],'page');
     assert.equal(account.hidden,true);
     b.api.save('en','b'.repeat(64),'English editor');
     assert.equal(account.hidden,true);
@@ -50,7 +69,7 @@ test('section navigation uses the selected wiki, and shows the account link only
     anotherTab.api.clear('en','b'.repeat(64));
     b.notifyStorage();
     assert.equal(account.hidden,true);
-    assert.ok(b.sectionLinks.slice(1).every(link=>!link.hidden));
+    assert.ok(b.sectionLinks.filter(link=>link!==account).every(link=>!link.hidden));
 });
 test('simultaneous edition sessions render distinct names; sign-out clears only the selected edition',()=>{
     const b=browser({ui:'ru'}),n=b.nodes;
@@ -345,6 +364,9 @@ test('every formatted route exposes the same header with enabled editions and ke
         const navs=[...html.matchAll(/<nav\b[^>]*\bid="section-nav"[^>]*>([\s\S]*?)<\/nav>/g)];
         if(path==='/'){
             assert.match(response.headers.get('content-security-policy'),/connect-src 'none'/);
+            for(const wiki of ['ru','en']){
+                assert.ok(html.includes(`<div class="wiki-sub"><a href="/wikipedia/${wiki}/login?ui=${ui}" data-wiki-account="${wiki}">${ui==='ru'?'Вход':'Sign in'}</a><a href="/wikipedia/${wiki}/stats?ui=${ui}"`));
+            }
             assert.equal(navs.length,0);
             continue;
         }
@@ -354,8 +376,8 @@ test('every formatted route exposes the same header with enabled editions and ke
         const links=[...navs[0][1].matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)];
         assert.equal(links.length,sectionRoutes.length,path);
         for(const [i,[,attributes,content]] of links.entries()){
-            assert.ok(attributes.includes(`href="/wikipedia/${language}/${sectionRoutes[i]}?ui=${ui}"`));
-            assert.equal(/\shidden\b/.test(attributes),i===0);
+            assert.ok(attributes.includes(`href="${sectionHref(sectionRoutes[i],language,ui)}"`));
+            assert.equal(/\shidden\b/.test(attributes),sectionRoutes[i]==='account');
             assert.equal(content.replace(/<[^>]+>/g,'').trim(),sectionLabels[ui][i]);
         }
         assert.ok(html.includes(`id="header-login" href="/wikipedia/${language}/login?ui=${ui}"`));

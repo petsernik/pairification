@@ -4,7 +4,7 @@ const words=require('../public/account-i18n.js');
 const {wikipedia}=require('./wikis.cjs');
 const {contactBlock}=require('./contact-block.cjs');
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function accountDocument(res,{route,language,ui,enabled,right,header,footer,data}){
+function accountDocument(res,{route,language,ui,enabled,right,header,footer,data,status=200,error}){
     const t=words[ui],base=`/wikipedia/${language}`,origin=wikipedia(language).origin;
     const tr=key=>`<span data-account-i18n="${key}">${esc(t[key])}</span>`;
     const link=(route,key=route)=>`<a href="${base}/${route}?ui=${ui}" data-launch="${base}/${route}">${tr(key)}</a>`;
@@ -13,7 +13,9 @@ function accountDocument(res,{route,language,ui,enabled,right,header,footer,data
     const statusRegion=id=>`<div id="${id}" class="status account-status" role="status" aria-live="polite" aria-atomic="true" hidden></div>`;
     const msg=statusRegion('account-status');
     let content='';
-    if(route==='leaderboard'){
+    if(route==='leaderboard'&&error){
+        content=`<div class="status account-status" data-state="error">${tr(error)}</div><p>${link('leaderboard','leaderboardRetry')}</p>`;
+    }else if(route==='leaderboard'){
         const format=n=>new Intl.NumberFormat(ui==='ru'?'ru-RU':'en-US').format(n);
         const rows=(data?.users||[]).map((row,i)=>`<tr><td>${i+1}</td><td><a href="${origin}/wiki/User:${encodeURIComponent(row.username.replace(/ /g,'_'))}" rel="noopener noreferrer" target="_blank">${esc(row.username)}</a></td><td>${format(row.fixed)}</td></tr>`).join('');
         content=`<p>${tr('leaderboardIntro')}</p><div class="leaderboard-summary"><div><span>${tr('total')}</span><strong>${format(data?.total||0)}</strong></div><div><span>${tr('anonymous')}</span><strong>${format(data?.anonymous||0)}</strong></div></div><div class="leaderboard-scroll"><table><thead><tr><th>${tr('rank')}</th><th>${tr('participant')}</th><th>${tr('fixed')}</th></tr></thead><tbody>${rows||`<tr><td colspan="3">${tr('none')}</td></tr>`}</tbody></table></div>`;
@@ -56,7 +58,7 @@ function accountDocument(res,{route,language,ui,enabled,right,header,footer,data
             ${statusRegion('check-notice')}
         </section><div id="account-signed-out" hidden>${recoveryHelp}</div>`;
     }
-    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Vary':'Accept','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+    res.writeHead(status,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Vary':'Accept','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
     res.end(`<!doctype html><html lang="${ui}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(t[sectionTitle])} — Wikipedia Pairification</title><link rel="stylesheet" href="/assets/checker.css"><link rel="stylesheet" href="/assets/accounts.css"><script src="/assets/i18n.js" defer></script><script src="/assets/account-i18n.js" defer></script><script src="/assets/account-header.js" defer></script><script src="/assets/accounts.js" defer></script></head><body class="secondary-page account-page" data-account-route="${route}" data-language-section="${language}" data-wiki-origin="${origin}" data-account-enabled="${enabled}">${header}<main class="account-main"><section class="panel account-panel"><h1 data-account-i18n="${sectionTitle}">${esc(t[sectionTitle])}</h1><div class="account-section-name">${esc(language.toUpperCase())} · ${esc(wikipedia(language).database)}</div>${content}</section></main><footer class="footer">${footer}${contactBlock(ui)}</footer></body></html>`);
 }
 module.exports={accountDocument};

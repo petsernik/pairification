@@ -215,6 +215,23 @@ test('scan session status is current, read-only and fails closed on database err
   assert.equal((await jsonRequest(unavailable.base, path)).status, 503);
 });
 
+test('leaderboard failures return a localized retry page for browsers and JSON for the API',async t=>{
+  const {base}=await serve(t,{transaction:async()=>{throw new Error('DB unavailable');}});
+  const path='/wikipedia/ru/leaderboard';
+  for(const [ui,message] of [['ru','Лидерборд временно недоступен.'],['en','The leaderboard is temporarily unavailable.']]){
+    const response=await fetch(`${base}${path}?ui=${ui}`,{headers:{Accept:'text/html'}});
+    assert.equal(response.status,503);
+    assert.equal(response.headers.get('retry-after'),'60');
+    const html=await response.text();
+    assert.ok(html.includes(message));
+    assert.match(html,/data-account-i18n="leaderboardRetry"/);
+    assert.doesNotMatch(html,/class="leaderboard-summary"/);
+  }
+  const api=await jsonRequest(base,path,{headers:{Accept:'application/json'}});
+  assert.equal(api.status,503);
+  assert.deepEqual(api.body,{error:'SERVICE_UNAVAILABLE'});
+});
+
 test('at most two requests can be waiting on database work', async (t) => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
@@ -238,6 +255,9 @@ test('request rate limit stops the sixty-first normal request without database w
   const limited = await jsonRequest(base, '/');
   assert.equal(limited.status, 429);
   assert.equal(limited.body.error, 'RATE_LIMITED');
+  const leaderboard=await fetch(`${base}/wikipedia/ru/leaderboard?ui=ru`,{headers:{Accept:'text/html'}});
+  assert.equal(leaderboard.status,429);
+  assert.match(await leaderboard.text(),/Слишком много запросов/);
   assert.deepEqual(calls, []);
   assert.equal((await jsonRequest(base, '/healthz')).status, 200);
 });
